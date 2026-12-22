@@ -1572,23 +1572,58 @@ function yoklamaFormu(tarih, g) {
     });
   };
   ciz();
+  /** Telafiye katılımcı ekleme: isimle arama + çoklu seçim. Bu ay dersi kaçıranlar üstte; paket kendi grubundan gelir. */
   var telafiEkle = function () {
-    sunucu('gruplar', { donem: tarih.slice(0, 7) }).then(function (v) {
-      var adaylar = [];
-      v.gruplar.forEach(function (gr) { gr.uyeler.forEach(function (u) { if (gr.id !== g.id && !satirlar.some(function (s) { return s.danisan_id === u.danisan_id; })) adaylar.push({ u: u, gr: gr }); }); });
-      adaylar.sort(function (a, b) { return b.u.telafi_hakki - a.u.telafi_hakki || trSirala(a.u.danisan, b.u.danisan); });
-      var m = modal('Telafi katılımcısı ekle', h('div', null,
-        h('p', { class: 'kucuk soluk', style: 'margin-top:0' }, 'Bu ay dersi kaçıranlar üstte. Telafi katılımı kendi grup paketinden düşer.'),
-        h('div', { class: 'kart', style: 'padding:0;max-height:50vh;overflow:auto' }, adaylar.map(function (a) {
-          return h('div', { class: 'liste-oge', onclick: function () {
-            satirlar.push({ danisan_id: a.u.danisan_id, danisan: a.u.danisan, paket_id: a.u.paket_id, paket: a.u.paket_toplam ? Math.max(0, a.u.paket_kalan) + '/' + a.u.paket_toplam : '', durum: 'Geldi', telafi: true, misafir: true });
-            m.kapat(); ciz();
-          } }, h('div', { style: 'flex:1' }, h('b', null, a.u.danisan), h('div', { class: 'kucuk soluk' }, a.gr.ad)), a.u.telafi_hakki ? rozet('telafi hakkı ' + a.u.telafi_hakki, 'd-haber') : null);
-        })),
-        h('button', { class: 'btn', type: 'button', style: 'margin-top:10px', onclick: function () {
-          m.kapat();
-          danisanSecici(function (d) { paketSecVeyaOlustur(d, 'reformer', 'Paket', function (sec) { paketIdAl(sec, d.id).then(function (pid) { satirlar.push({ danisan_id: d.id, danisan: adSoyad(d), paket_id: pid, durum: 'Geldi', telafi: true, misafir: true }); ciz(); }); }); });
-        } }, 'Başka danışan ara')), []);
+    Promise.all([sunucu('gruplar', { donem: tarih.slice(0, 7) }), danisanlariGetir(true)]).then(function (sonuc) {
+      var v = sonuc[0], tum = sonuc[1];
+      var bilgi = {}; // danisan_id -> {grup, paket_id, paket, telafi_hakki}
+      v.gruplar.forEach(function (gr) {
+        if (gr.tur === 'telafi') return;
+        gr.uyeler.forEach(function (u) {
+          if (u.bitis) return;
+          bilgi[u.danisan_id] = { grup: String(gr.gunler).replace(/,/g, '+') + ' ' + gr.saat, paket_id: u.paket_id, paket: u.paket_toplam ? Math.max(0, u.paket_kalan) + '/' + u.paket_toplam : '', telafi_hakki: u.telafi_hakki || 0 };
+        });
+      });
+      var zaten = satirlar.map(function (s) { return String(s.danisan_id); });
+      var adaylar = tum.filter(function (d) { return zaten.indexOf(String(d.id)) < 0; }).map(function (d) { return { d: d, b: bilgi[d.id] || null }; });
+      adaylar.sort(function (x, y) {
+        var hx = x.b ? x.b.telafi_hakki : -1, hy = y.b ? y.b.telafi_hakki : -1;
+        return (hy > 0) - (hx > 0) || (!!y.b) - (!!x.b) || trSirala(adSoyad(x.d), adSoyad(y.d));
+      });
+      var secili = {};
+      var ara = h('input', { type: 'search', placeholder: 'İsim veya telefon ile ara…' });
+      var sayac = h('b', null, '0');
+      var listeK = h('div', { class: 'kart', style: 'padding:0;max-height:50vh;overflow:auto;margin-top:10px' });
+      var ciz2 = function () {
+        var q = ara.value.trim().toLocaleLowerCase('tr');
+        bosalt(listeK);
+        var f = adaylar.filter(function (a) { return !q || (adSoyad(a.d) + ' ' + (a.d.telefon || '')).toLocaleLowerCase('tr').indexOf(q) >= 0; }).slice(0, 150);
+        f.forEach(function (a) {
+          var cb = h('input', { type: 'checkbox', checked: !!secili[a.d.id], style: 'width:20px;height:20px;accent-color:var(--ana)' });
+          cb.addEventListener('change', function () { if (cb.checked) secili[a.d.id] = a; else delete secili[a.d.id]; sayac.textContent = Object.keys(secili).length; });
+          listeK.appendChild(h('label', { class: 'liste-oge', style: 'gap:12px' }, cb,
+            h('div', { style: 'flex:1' }, h('b', null, adSoyad(a.d)), h('div', { class: 'kucuk soluk' }, a.b ? a.b.grup + (a.b.paket ? ' · paket ' + a.b.paket + ' kaldı' : ' · paket yok') : 'grupta değil')),
+            a.b && a.b.telafi_hakki ? rozet('telafi hakkı ' + a.b.telafi_hakki, 'd-haber') : null));
+        });
+        if (!f.length) listeK.appendChild(h('div', { class: 'bos' }, 'Bulunamadı.'));
+      };
+      ara.addEventListener('input', ciz2);
+      var m = modal('Telafiye katılanlar', h('div', null,
+        h('p', { class: 'kucuk soluk', style: 'margin-top:0' }, 'Birden fazla kişi işaretleyebilirsiniz. Bu ay dersi kaçıranlar üstte. Telafi katılımı kişinin kendi grup paketinden düşer.'),
+        ara, listeK), [
+        { ad: 'Vazgeç' },
+        { ad: 'Ekle', sinif: 'ana', tik: function () {
+          var l = Object.keys(secili).map(function (k) { return secili[k]; });
+          if (!l.length) { bildir('En az bir kişi işaretleyin', true); return false; }
+          l.forEach(function (a) {
+            satirlar.push({ danisan_id: a.d.id, danisan: adSoyad(a.d), paket_id: a.b ? a.b.paket_id : '', paket: a.b ? a.b.paket : '', durum: 'Geldi', telafi: true, misafir: true });
+          });
+          ciz();
+          bildir(l.length + ' kişi eklendi · kaydetmeyi unutmayın');
+        } }]);
+      m.perde.querySelector('.modal-alt .btn.ana').appendChild(h('span', null, ' (', sayac, ')'));
+      ciz2();
+      setTimeout(function () { ara.focus(); }, 50);
     });
   };
   var govde = h('div', null,
