@@ -229,7 +229,7 @@ input[type=range]{width:100%;accent-color:var(--ana)}
   <div id="yazdir"></div>
   <script>
 /* =================================================================== ÇEKİRDEK */
-var S = { veri: null, profil: null, gorunum: 'bugun', param: null, tarih: {}, altSekme: {}, danisanlar: null };
+var S = { veri: null, profil: null, gorunum: 'genel', param: null, tarih: {}, altSekme: {}, danisanlar: null };
 var GUN_KISA = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 var GUN_UZUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 var AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -423,8 +423,9 @@ function personel(servis, hepsi) {
 }
 function ayar(k, v) { var x = S.veri.ayarlar[k]; return x === undefined || x === '' ? v : x; }
 function danisanlariGetir(yenile) {
+  if (!S.danisanlar && ONB['danisanlar|{}']) S.danisanlar = ONB['danisanlar|{}'];
   if (S.danisanlar && !yenile) return Promise.resolve(S.danisanlar);
-  return sunucu('danisanlar').then(function (l) { S.danisanlar = l; return l; });
+  return sunucu('danisanlar', {}).then(function (l) { S.danisanlar = l; ONB['danisanlar|{}'] = l; onbKaydet(); return l; });
 }
 function adSoyad(d) { return d ? ((d.ad || '') + ' ' + (d.soyad || '')).trim() : ''; }
 function harfler(d) { return ((d.ad || '?')[0] + ((d.soyad || '')[0] || '')).toLocaleUpperCase('tr'); }
@@ -435,7 +436,6 @@ function trSirala(a, b) { return a.localeCompare(b, 'tr'); }
 
 /* =================================================================== PROFİL / GEZİNME */
 var SEKMELER = [
-  { id: 'bugun', ad: 'Bugün', ik: '📅' },
   { id: 'genel', ad: 'Program', ik: '🗓️' },
   { id: 'fizik', ad: 'Fizik Tedavi', ik: '🩺' },
   { id: 'reformer', ad: 'Reformer', ik: '🧘' },
@@ -448,7 +448,7 @@ function yonetici() { return !S.profil || S.profil.id === 'yonetici' || S.profil
 function izinliSekmeler() {
   if (yonetici()) return SEKMELER;
   var s = S.profil.servis;
-  return SEKMELER.filter(function (x) { return ['bugun', 'genel', 'danisanlar', 'ayarlar', s].indexOf(x.id) >= 0; });
+  return SEKMELER.filter(function (x) { return ['genel', 'danisanlar', 'ayarlar', s].indexOf(x.id) >= 0; });
 }
 
 function menuCiz() {
@@ -463,7 +463,7 @@ function menuCiz() {
 
 var GORUNUMLER = {};
 function git(g, param) {
-  if (S.gorunum !== g) S._tkKaydir = null;
+  if (S.gorunum !== g) { S._tkKaydir = null; S.tamEkran = null; }
   S.gorunum = g; S.param = param || null;
   if (!document.querySelector('.perde')) document.body.style.overflow = '';
   menuCiz();
@@ -486,7 +486,7 @@ function profilSec() {
       depoYaz('tk_profil', JSON.stringify(S.profil));
       m.kapat();
       var izin = izinliSekmeler().map(function (x) { return x.id; });
-      git(izin.indexOf(S.gorunum) >= 0 ? S.gorunum : 'bugun');
+      git(izin.indexOf(S.gorunum) >= 0 ? S.gorunum : 'genel');
     } }, h('b', null, p.ad), h('span', { class: 'soluk kucuk' }, SERVIS_AD[p.servis] || 'Tüm bölümler'));
   }));
   var m = modal('Kim kullanıyor?', h('div', null,
@@ -501,15 +501,76 @@ function baslat() {
   uygulamayiAc();
 }
 
+/* =================================================================== HIZ: ÖNBELLEK
+ * Ekranlar son görülen veriyle anında çizilir, güncel veri arka planda gelince yeniden çizilir.
+ * Önbellek bu cihazda tutulur; "Bu cihazda çıkış yap" ile silinir. */
+var ONB = json(depoAl('tk_onb'), null) || {};
+var _onbZaman = null;
+function onbKaydet() {
+  clearTimeout(_onbZaman);
+  _onbZaman = setTimeout(function () {
+    var k = Object.keys(ONB);
+    if (k.length > 30) k.slice(0, k.length - 30).forEach(function (x) { delete ONB[x]; });
+    try { localStorage.setItem('tk_onb', JSON.stringify(ONB)); } catch (e) { ONB = {}; try { localStorage.removeItem('tk_onb'); } catch (e2) {} }
+  }, 400);
+}
+function onbTemizle() { ONB = {}; try { localStorage.removeItem('tk_onb'); localStorage.removeItem('tk_veri'); } catch (e) {} }
+/** Önce önbellekteki veriyle çizer, sonra sunucudan gelen güncel veri farklıysa yeniden çizer */
+function hizli(islem, veri, ciz) {
+  var k = islem + '|' + JSON.stringify(veri), eski = ONB[k];
+  var ekran = S.gorunum + '|' + JSON.stringify(S.param);
+  if (eski) { try { ciz(eski, true); } catch (e) { console.error(e); } }
+  return sunucu(islem, veri).then(function (v) {
+    if (S._yazma > 0) return; // arka planda kayıt sürüyorsa eski veriyi gösterme; kayıt bitince yeniden tazelenir
+    var degisti = JSON.stringify(v) !== JSON.stringify(eski);
+    delete ONB[k]; ONB[k] = v; onbKaydet();
+    if (!eski) return ciz(v, false);
+    if (degisti && (S.gorunum + '|' + JSON.stringify(S.param)) === ekran && !document.querySelector('.perde')) return ciz(v, false);
+  });
+}
+/** Arka planda kayıt: ekran beklemez; bütün kayıtlar bitince ekran sunucudan tazelenir */
+S._yazma = 0;
+function arkaPlanYaz(islem, veri) {
+  S._yazma++;
+  return sunucu(islem, veri).then(function (r) {
+    S._yazma--; if (!S._yazma) yenile();
+    return r;
+  }, function (e) { S._yazma--; if (!S._yazma) yenile(); throw e; });
+}
+/** Bir randevuyu önbellekteki tüm ekranlarda anında günceller (iyimser güncelleme) */
+function onbRandevu(id, yama) {
+  Object.keys(ONB).forEach(function (k) {
+    var v = ONB[k];
+    if (v && v.randevular) v.randevular.forEach(function (r) { if (r.id === id) Object.assign(r, yama); });
+  });
+}
+function onbGrupYoklama(tarih, grupId, yoklama) {
+  Object.keys(ONB).forEach(function (k) {
+    var v = ONB[k];
+    if (v && v.gruplar && v.gruplar[tarih]) v.gruplar[tarih].forEach(function (g) { if (g.id === grupId) g.yoklama = yoklama; });
+  });
+}
+function modallariKapat() { document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = S.tamEkran ? 'hidden' : ''; }
+
+function veriyiUygula(v) {
+  S.veri = v;
+  var p = json(depoAl('tk_profil'), null);
+  if (p && (p.id === 'yonetici' || v.personel.some(function (x) { return x.id === p.id && evet(x.aktif); }))) S.profil = p;
+}
+
 function uygulamayiAc() {
+  var kayitli = json(depoAl('tk_veri'), null);
+  var acildi = false;
+  if (kayitli) { veriyiUygula(kayitli); acildi = true; git('genel'); if (!S.profil) profilSec(); }
   sunucu('baslat').then(function (v) {
-    S.veri = v;
-    var p = json(depoAl('tk_profil'), null);
-    if (p && (p.id === 'yonetici' || v.personel.some(function (x) { return x.id === p.id && evet(x.aktif); }))) S.profil = p;
-    git('bugun');
-    if (!S.profil) profilSec();
+    veriyiUygula(v);
+    depoYaz('tk_veri', JSON.stringify(v));
+    if (!acildi) { git('genel'); if (!S.profil) profilSec(); }
+    else menuCiz();
+    // Sık kullanılan verileri arka planda hazırla
+    setTimeout(function () { danisanlariGetir(true).catch(function () {}); }, 300);
   }).catch(function (e) {
-    bosalt($('icerik')).appendChild(h('div', { class: 'uyari kirmizi' }, 'Uygulama başlatılamadı: ' + ((e && e.message) || e)));
+    if (!acildi) bosalt($('icerik')).appendChild(h('div', { class: 'uyari kirmizi' }, 'Uygulama başlatılamadı: ' + ((e && e.message) || e)));
   });
 }
 
@@ -524,14 +585,20 @@ function paketRozet(r) {
 
 function durumDegistir(r, durum, sonra) {
   var devam = function () {
-    return sunucu('durumGuncelle', { id: r.id, durum: durum }).then(function (s) {
-      bildir(adSoyad({ ad: r.danisan }) + ' → ' + durum);
+    // İyimser güncelleme: ekranda hemen değişir, sunucuya arka planda gider
+    var eski = r.durum;
+    onbRandevu(r.id, { durum: durum });
+    if (r.bagli_id || (r.bagli && r.bagli.id)) onbRandevu(r.bagli_id || r.bagli.id, { durum: durum });
+    r.durum = durum;
+    modallariKapat();
+    bildir(adSoyad({ ad: r.danisan }) + ' → ' + durum);
+    S._yazma++; (sonra || yenile)(); S._yazma--;
+    return arkaPlanYaz('durumGuncelle', { id: r.id, durum: durum }).then(function (s) {
       if (s.paket && durum === 'Geldi') {
         if (s.paket.kalan <= 0) modal('Paket bitti', h('div', { class: 'uyari kirmizi' }, r.danisan + ' için "' + s.paket.ad + '" paketi bitti (' + s.paket.toplam + '/' + s.paket.toplam + '). Yeni paket önermeyi unutmayın.'), [{ ad: 'Tamam', sinif: 'ana' }]);
         else if (s.paket.bitiyor) modal('Paket bitmek üzere', h('div', { class: 'uyari' }, r.danisan + ': "' + s.paket.ad + '" paketinde ' + s.paket.kalan + ' seans kaldı.'), [{ ad: 'Tamam', sinif: 'ana' }]);
       }
-      (sonra || yenile)();
-    });
+    }).catch(function () { onbRandevu(r.id, { durum: eski }); r.durum = eski; bildir('Durum kaydedilemedi, geri alındı', true); yenile(); });
   };
   if (durum === 'İptal') return onayla(r.danisan + ' – ' + trTarih(r.tarih) + ' ' + r.saat + ' randevusu iptal edilsin mi?', 'İptal et').then(function (ok) { if (ok) devam(); });
   return devam();
@@ -682,7 +749,8 @@ GORUNUMLER.bugun = function () {
 
 /* =================================================================== PAKETLER */
 function paketListesi(kap, servis) {
-  return sunucu('paketler', { servis: servis, aktif: !S.kapaliPaketler }).then(function (l) {
+  return hizli('paketler', { servis: servis, aktif: !S.kapaliPaketler }, function (l) {
+    bosalt(kap);
     kap.appendChild(h('div', { class: 'satir ara' },
       h('label', { class: 'satir kucuk' }, h('input', { type: 'checkbox', checked: !!S.kapaliPaketler, onchange: function (e) { S.kapaliPaketler = e.target.checked; yenile(); } }), 'Kapanmış paketleri de göster'),
       h('button', { class: 'btn ana', type: 'button', onclick: function () { danisanSecici(function (d) { paketFormu({ danisan_id: d.id, danisan: adSoyad(d), servis: servis }); }); } }, '+ Paket')));
@@ -707,7 +775,8 @@ function paketListesi(kap, servis) {
 
 /* =================================================================== DANIŞANLAR */
 GORUNUMLER.danisanlar = function () {
-  return danisanlariGetir(true).then(function (l) {
+  return hizli('danisanlar', {}, function (l) {
+    S.danisanlar = l;
     var kap = sayfa();
     var ara = h('input', { type: 'search', placeholder: 'İsim veya telefon ile ara…', value: S.danisanAra || '', style: 'max-width:420px' });
     var liste = h('div', { class: 'kart', style: 'padding:0;overflow:hidden;margin-top:12px' });
@@ -1460,7 +1529,7 @@ function paketIdAl(sec, danisanId) {
 /** Birden fazla danışan seçme (işaretle → Seç). haric: listede gösterilmeyecek id'ler */
 function cokluDanisanSecici(cb, baslik, haric) {
   haric = haric || [];
-  danisanlariGetir(true).then(function (l) {
+  danisanlariGetir(false).then(function (l) {
     var secili = {};
     var ara = h('input', { type: 'search', placeholder: 'İsim veya telefon ile ara…' });
     var liste = h('div', { class: 'kart', style: 'padding:0;max-height:48vh;overflow:auto;margin-top:10px' });
@@ -1661,10 +1730,16 @@ function yoklamaFormu(tarih, g) {
         tasiFormu({ tip: 'grup', g: g, tarih: tarih, saat: g.saat });
       } }, '📅 Bu dersi taşı (sadece bu hafta)')));
   modal(g.ad + ' – yoklama', govde, [{ ad: 'Vazgeç' }, { ad: 'Kaydet', sinif: 'ana', tik: function (kapat) {
-    return sunucu('yoklamaKaydet', { tarih: tarih, grup_id: g.id, kayitlar: satirlar }).then(function (s) {
-      kapat(); bildir('Yoklama kaydedildi (' + s.kaydedilen + ')');
+    // İyimser: yoklama ekranda hemen görünür, kayıt arka planda yapılır
+    var yeniYk = satirlar.filter(function (s) { return s.durum; }).map(function (s) { return { danisan_id: s.danisan_id, danisan: s.danisan, durum: s.durum, telafi: s.telafi ? 1 : 0, paket_id: s.paket_id || '', not: s.not || '' }; });
+    onbGrupYoklama(tarih, g.id, yeniYk);
+    g.yoklama = yeniYk;
+    kapat();
+    bildir('Yoklama kaydediliyor…');
+    yenile();
+    arkaPlanYaz('yoklamaKaydet', { tarih: tarih, grup_id: g.id, kayitlar: satirlar }).then(function (s) {
+      bildir('Yoklama kaydedildi (' + s.kaydedilen + ')');
       if (s.uyarilar.length) modal('Paket uyarısı', h('div', { class: 'uyari' }, h('ul', null, s.uyarilar.map(function (u) { return h('li', null, u); }))), [{ ad: 'Tamam', sinif: 'ana' }]);
-      yenile();
     });
   } }]);
 }
@@ -2019,7 +2094,7 @@ function egzersizFormu(e, sonra) {
 
 /* =================================================================== DANIŞAN DOSYASI */
 GORUNUMLER.danisan = function (id) {
-  return sunucu('danisanDetay', { id: id }).then(function (x) {
+  return hizli('danisanDetay', { id: id }, function (x) {
     var d = x.danisan;
     var ad = adSoyad(d);
     var kap = sayfa();
@@ -2178,7 +2253,9 @@ function vasGrafik(seanslar, deg) {
 .tk-bas .tatil-not{display:block;font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-eksen{position:sticky;left:0;z-index:5;background:#fff;border-right:1px solid var(--cizgi)}
 .tk-tatil{position:absolute;inset:0;background:repeating-linear-gradient(45deg,#fdeee4,#fdeee4 8px,#fff8f3 8px,#fff8f3 16px);color:#9a4a1c;font-size:12px;font-weight:600;padding:8px 6px;z-index:1;pointer-events:none;text-align:center}
-.tk-sarmal.tam{position:fixed;inset:0;z-index:45;background:var(--bg);padding:8px 8px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.tk-sarmal.tam{position:fixed;inset:0;z-index:45;background:var(--bg);padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.tk-tam-kapat{display:none}
+.tk-sarmal.tam .tk-tam-kapat{display:flex;align-items:center;justify-content:center;position:fixed;right:16px;bottom:max(18px,calc(env(safe-area-inset-bottom) + 10px));z-index:52;width:56px;height:56px;border-radius:50%;border:0;background:var(--ana-koyu);color:#fff;font-size:24px;box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer}
 .tk-sarmal.tam .tk-kap{flex:1;max-height:none;margin-top:6px}
 .tk-sarmal.tam .tk-ozet,.tk-sarmal.tam .tk-ipucu{display:none}
 .tk-arac{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:space-between}
@@ -2253,6 +2330,7 @@ function girisEkrani() {
 
 function cikisYap() {
   S.token = null; depoYaz('tk_token', '');
+  onbTemizle(); S.danisanlar = null;
   girisEkrani();
 }
 
@@ -2261,7 +2339,7 @@ var TK_PX = { fizik: 1.25, masaj: 1.25, reformer: 1.7, fr: 1.6 };
 
 function haftaTakvim(kap, servis) {
   var bas = haftaBasi(S.tarih['h_' + servis] || bugun());
-  return sunucu('hafta', { servis: servis, bas: bas }).then(function (v) { takvimCiz(kap, servis, v); return v; });
+  return hizli('hafta', { servis: servis, bas: bas }, function (v) { bosalt(kap); takvimCiz(kap, servis, v); return v; });
 }
 
 /** Takvim şeritleri. Her şerit bir bölüme (servis) ve gerekirse bir personele aittir. 'fr' = fizik + reformer yan yana */
@@ -2292,6 +2370,20 @@ function yerlestir(olaylar) {
   return olaylar;
 }
 
+/** Tam ekrandan çık (✕ düğmesi, "Küçült" ya da telefonun geri tuşu) */
+function tamEkranKapat(geriTusu) {
+  if (!S.tamEkran) return;
+  S.tamEkran = null;
+  document.querySelectorAll('.tk-sarmal.tam').forEach(function (x) {
+    x.classList.remove('tam');
+    var b = Array.prototype.filter.call(x.querySelectorAll('.tk-arac button'), function (y) { return /Küçült/.test(y.textContent); })[0];
+    if (b) b.textContent = '⛶ Tam ekran';
+  });
+  if (!document.querySelector('.perde')) document.body.style.overflow = '';
+  if (!geriTusu) { try { if (history.state && history.state.tam) history.back(); } catch (e) {} }
+}
+window.addEventListener('popstate', function () { if (S.tamEkran) tamEkranKapat(true); });
+
 /** sec: {navGizle, baslik} — genel programda iki takvim tek hafta seçimiyle birlikte gösterilir */
 function takvimCiz(kap, servis, v, sec) {
   sec = sec || {};
@@ -2314,10 +2406,12 @@ function takvimCiz(kap, servis, v, sec) {
       servis !== 'fr' ? h('button', { class: 'btn kucuk', type: 'button', onclick: function () { haftaKopyala(servis, bas); } }, '⧉ Geçen hafta') : null,
       h('button', { class: 'btn kucuk', type: 'button', onclick: function () { tatilListesi(svListe[0]); } }, '🏖 Tatiller'),
       h('button', { class: 'btn kucuk ana', type: 'button', onclick: function () {
-        S.tamEkran = S.tamEkran === anahtar ? null : anahtar;
-        var acik = S.tamEkran === anahtar;
-        sarmal.classList.toggle('tam', acik); document.body.style.overflow = acik ? 'hidden' : ''; this.textContent = acik ? '✕ Küçült' : '⛶ Tam ekran';
+        if (S.tamEkran === anahtar) return tamEkranKapat();
+        S.tamEkran = anahtar;
+        sarmal.classList.add('tam'); document.body.style.overflow = 'hidden'; this.textContent = '✕ Küçült';
+        try { history.pushState({ tam: 1 }, ''); } catch (e) {}
       } }, tam ? '✕ Küçült' : '⛶ Tam ekran'))));
+  sarmal.appendChild(h('button', { class: 'tk-tam-kapat', type: 'button', title: 'Tam ekrandan çık', onclick: tamEkranKapat }, '✕'));
   if (tam) document.body.style.overflow = 'hidden';
 
   if (svListe.indexOf('reformer') >= 0 && v.grupsuzDonem && v.grupsuzDonem.length) {
@@ -2551,9 +2645,11 @@ GORUNUMLER.fizik = function () {
       h('button', { class: 'btn ana', type: 'button', onclick: function () { randevuFormu({ servis: 'fizik', tarih: bugun() }); } }, '+ Randevu'))));
   var tk = h('div'); kap.appendChild(tk);
   var liste = h('div'); kap.appendChild(liste);
-  return Promise.all([haftaTakvim(tk, 'fizik'), sunucu('randevular', { servis: 'fizik', bas: tEkle(bugun(), -60), bit: tEkle(bugun(), 60) })]).then(function (s) {
+  haftaTakvim(tk, 'fizik');
+  return hizli('randevular', { servis: 'fizik', bas: tEkle(bugun(), -60), bit: tEkle(bugun(), 60) }, function (l60) {
+    bosalt(liste);
     var son = {};
-    s[1].forEach(function (r) {
+    l60.forEach(function (r) {
       if (r.durum === 'İptal') return;
       var x = son[r.danisan_id] = son[r.danisan_id] || { id: r.danisan_id, ad: r.danisan, gelen: 0, gelmedi: 0, son: null, sonraki: null };
       if (r.durum === 'Geldi') { x.gelen++; x.son = r.tarih; }
@@ -2582,7 +2678,8 @@ GORUNUMLER.reformer = function () {
   if (a.aktif === 'paketler') return paketListesi(govde, 'reformer');
   if (a.aktif === 'telafi') return telafiPaneli(govde);
   govde.appendChild(h('div', { class: 'kucuk soluk' }, 'Grup kutusuna dokunun: kimin geldiğini işaretleyin (✓ geldi, ✗ gelmedi, H haber verdi). Çarşamba telafi dersine katılanları da aynı yerden ekleyin.'));
-  return haftaTakvim(govde, 'reformer');
+  var tkR = h('div'); govde.appendChild(tkR);
+  return haftaTakvim(tkR, 'reformer');
 };
 
 /** Ana panel: tüm personelin haftalık programı — üstte Amir + Hatice, altta Putu + Siri */
@@ -2594,12 +2691,12 @@ GORUNUMLER.genel = function () {
   kap.appendChild(tarihGezgin(bas, 7, function (x) { S.tarih.h_genel = x; yenile(); }, trTarih(bas) + ' – ' + trTarih(tEkle(bas, 6))));
   var ust = h('div', { style: 'margin-top:14px' }), alt = h('div', { style: 'margin-top:22px' });
   kap.appendChild(ust); kap.appendChild(alt);
-  return Promise.all([
-    sunucu('hafta', { servisler: ['fizik', 'reformer'], bas: bas }),
-    sunucu('hafta', { servis: 'masaj', bas: bas })
-  ]).then(function (s) {
-    takvimCiz(ust, 'fr', s[0], { navGizle: true, baslik: '🩺 Fizik tedavi · 🧘 Reformer' });
-    takvimCiz(alt, 'masaj', s[1], { navGizle: true, baslik: '💆 Masaj' });
+  return hizli('hafta', { servisler: ['fizik', 'reformer', 'masaj'], bas: bas }, function (v) {
+    var fr = Object.assign({}, v, { tarihler: v.tarihler.slice(0, 5), randevular: v.randevular.filter(function (r) { return r.servis !== 'masaj'; }) });
+    var ms = Object.assign({}, v, { randevular: v.randevular.filter(function (r) { return r.servis === 'masaj'; }), gruplar: null, grupsuzDonem: [] });
+    bosalt(ust); bosalt(alt);
+    takvimCiz(ust, 'fr', fr, { navGizle: true, baslik: '🩺 Fizik tedavi · 🧘 Reformer' });
+    takvimCiz(alt, 'masaj', ms, { navGizle: true, baslik: '💆 Masaj' });
   });
 };
 
@@ -2626,7 +2723,8 @@ function grupKalanSeans(g, bas) {
 
 function reformerGruplar(kap) {
   var donem = S.tarih.donem || bugun().slice(0, 7);
-  return sunucu('gruplar', { donem: donem }).then(function (v) {
+  return hizli('gruplar', { donem: donem }, function (v) {
+    bosalt(kap);
     kap.appendChild(h('div', { class: 'satir ara' },
       h('div', { class: 'satir' },
         h('button', { class: 'btn kucuk', type: 'button', onclick: function () { S.tarih.donem = donemEkle(donem, -1); yenile(); } }, '‹'),
@@ -2853,16 +2951,28 @@ function tasimaYap(bilgi, yeniTarih, yeniSaat, yeniPersonel) {
     h('div', { class: 'kucuk soluk' }, 'Sadece bu seans taşınır; diğer haftalardaki seanslar değişmez.'));
   onayla(mesaj, 'Taşı').then(function (ok) {
     if (!ok) return;
+    var rv = bilgi.tip === 'rv' ? bilgi.r : null;
+    var eski = rv ? { tarih: rv.tarih, saat: rv.saat, personel: rv.personel } : null;
+    // İyimser: randevu ekranda hemen yeni yerine geçer
+    if (rv) { onbRandevu(rv.id, { tarih: yeniTarih, saat: yeniSaat, personel: yeniPersonel || rv.personel }); }
+    modallariKapat();
+    if (rv) yenile(); else bildir('Taşınıyor…');
     var gonder = function (zorla) {
-      var istek = bilgi.tip === 'rv'
-        ? sunucu('randevuTasi', { id: bilgi.r.id, tarih: yeniTarih, saat: yeniSaat, personel: yeniPersonel || '', zorla: zorla })
-        : sunucu('grupSeansTasi', { grup_id: bilgi.g.id, tarih: bilgi.tarih, yeni_tarih: yeniTarih, yeni_saat: yeniSaat, zorla: zorla });
+      var istek = rv
+        ? arkaPlanYaz('randevuTasi', { id: rv.id, tarih: yeniTarih, saat: yeniSaat, personel: yeniPersonel || '', zorla: zorla })
+        : arkaPlanYaz('grupSeansTasi', { grup_id: bilgi.g.id, tarih: bilgi.tarih, yeni_tarih: yeniTarih, yeni_saat: yeniSaat, zorla: zorla });
       istek.then(function (s) {
-        if (!s.tasindi) return onayla(h('div', null, h('div', { class: 'uyari' }, h('ul', null, s.uyarilar.map(function (u) { return h('li', null, u); }))), h('p', null, 'Yine de taşınsın mı?')), 'Yine de taşı').then(function (o2) { if (o2) gonder(true); });
+        if (!s.tasindi) {
+          S._yazma++;
+          return onayla(h('div', null, h('div', { class: 'uyari' }, h('ul', null, s.uyarilar.map(function (u) { return h('li', null, u); }))), h('p', null, 'Yine de taşınsın mı?')), 'Yine de taşı').then(function (o2) {
+            S._yazma--;
+            if (o2) return gonder(true);
+            if (rv) { onbRandevu(rv.id, eski); }
+            yenile();
+          });
+        }
         bildir('Taşındı: ' + trTarih(yeniTarih) + ' ' + yeniSaat);
-        document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = S.tamEkran ? 'hidden' : '';
-        yenile();
-      });
+      }).catch(function () { if (rv) onbRandevu(rv.id, eski); });
     };
     gonder(false);
   });
@@ -2889,7 +2999,8 @@ function tasiFormu(bilgi) {
 
 /* =================================================================== TELAFİ PANELİ */
 function telafiPaneli(kap) {
-  return sunucu('telafiler', {}).then(function (v) {
+  return hizli('telafiler', {}, function (v) {
+    bosalt(kap);
     var gunAd = function (g) { return String(g.gunler).split(',').map(function (x) { return GUN_UZUN[GUN_KISA.indexOf(x.trim())] || x; }).join(' + '); };
     kap.appendChild(h('p', { class: 'kucuk soluk' }, 'Telafi dersleri her hafta tekrarlanır ve her ay kendiliğinden devam eder. Telafiye gelenleri haftalık programda telafi kutusuna dokunarak ekleyin. Tek bir haftayı değiştirmek için programda telafi kutusunu basılı tutup sürükleyebilirsiniz.'));
     // Sabit telafiler
@@ -3181,16 +3292,19 @@ function aylikHesapKutusu(p, doldur) {
 /** k: {kaynak_tip, kaynak_id, danisan_id, misafir, servis, toplam, baslik} */
 function odemeAl(k, sonra) {
   var oran = Number(ayar('pos_komisyon', 3));
-  sunucu('odemeler', k.kaynak_idler ? { kaynak_idler: k.kaynak_idler } : { kaynak_id: k.kaynak_id || '__yok__' }).then(function (onceki) {
-    var odenen = onceki.reduce(function (a, b) { return a + Number(b.tutar || 0); }, 0);
+  // Pencere hemen açılır; önceki ödemeler arka planda yüklenip eklenir
+  var istek = sunucu('odemeler', k.kaynak_idler ? { kaynak_idler: k.kaynak_idler } : { kaynak_id: k.kaynak_id || '__yok__' });
+  (function () {
+    var odenen = 0, elleDegisti = false;
     var toplam = k.toplam === '' || k.toplam == null ? null : Number(k.toplam);
     var orjToplam = toplam;
     var kalan = toplam === null ? '' : Math.max(0, toplam - odenen);
-    var tutarB = h('b'), kalanB = h('b');
+    var tutarB = h('b'), kalanB = h('b'), odenenB = h('b', null, '…');
     var kartGuncelle = function () {
       kalan = toplam === null ? '' : Math.max(0, toplam - odenen);
       tutarB.textContent = toplam === null ? '—' : tl(toplam) + (toplam !== orjToplam ? ' (yeni)' : '');
       kalanB.textContent = toplam === null ? '—' : tl(kalan); kalanB.className = kalan ? 'kotu' : 'iyi';
+      odenenB.textContent = tl(odenen);
     };
     kartGuncelle();
     var satirKap = h('div');
@@ -3205,7 +3319,7 @@ function odemeAl(k, sonra) {
     var satirEkle = function (tutar, yontem) {
       var s = { yontem: secim('_y', ['Nakit', 'POS', 'IBAN'], yontem || 'Nakit'), tutar: h('input', { type: 'number', min: 0, step: 10, value: tutar === '' ? '' : tutar, placeholder: 'Tutar (TL)' }) };
       var el = h('div', { class: 'odeme-satir' }, s.yontem, s.tutar, h('button', { class: 'ikon-btn', type: 'button', onclick: function () { if (satirlar.length > 1) { satirlar.splice(satirlar.indexOf(s), 1); el.remove(); guncelle(); } } }, '✕'));
-      s.yontem.addEventListener('change', guncelle); s.tutar.addEventListener('input', guncelle);
+      s.yontem.addEventListener('change', guncelle); s.tutar.addEventListener('input', function () { elleDegisti = true; guncelle(); });
       satirlar.push(s); satirKap.appendChild(el); guncelle();
     };
     satirEkle(kalan);
@@ -3222,13 +3336,14 @@ function odemeAl(k, sonra) {
     ozelTutar.addEventListener('input', ozelUygula);
     var ucretKutu = ((k.kaynak_tip === 'paket' || k.kaynak_tip === 'randevu') && !k.bolme) ? h('div', { style: 'margin-bottom:10px' },
       h('label', { class: 'satir kucuk', style: 'cursor:pointer' }, ozelCb, 'Farklı ücret / indirim'), ozelTutar) : null;
+    var oncekiKap = h('div');
     var tarih = girdi('_t', bugun(), 'date');
     var aciklama = girdi('_a', k.aciklama || '');
     var govde = h('div', null,
       k.baslik ? h('div', { class: 'kalin', style: 'margin-bottom:6px' }, k.baslik) : null,
       h('div', { class: 'grid g3', style: 'margin-bottom:10px' },
         h('div', { class: 'kart ince' }, h('div', { class: 'kucuk soluk' }, 'Tutar'), tutarB),
-        h('div', { class: 'kart ince' }, h('div', { class: 'kucuk soluk' }, 'Ödenen'), h('b', null, tl(odenen))),
+        h('div', { class: 'kart ince' }, h('div', { class: 'kucuk soluk' }, 'Ödenen'), odenenB),
         h('div', { class: 'kart ince' }, h('div', { class: 'kucuk soluk' }, 'Kalan'), kalanB)),
       ucretKutu,
       h('div', { class: 'kucuk soluk', style: 'margin-bottom:4px' }, 'Ödeme yöntemi ve tutar (birden fazla yöntemle ödendiyse satır ekleyin)'),
@@ -3239,12 +3354,7 @@ function odemeAl(k, sonra) {
       } }, '+ Bölünmüş ödeme (başka yöntem)'),
       ozet,
       h('div', { class: 'form-grid', style: 'margin-top:10px' }, alan('Tarih', tarih), alan('Açıklama', aciklama)),
-      onceki.length ? [h('h3', null, 'Önceki ödemeler'), h('div', { class: 'kart ince' }, onceki.map(function (o) {
-        return h('div', { class: 'olcum' }, h('span', null, trTarih(o.tarih) + ' · ' + o.yontem), h('span', { class: 'satir', style: 'gap:6px' }, h('b', { class: 'para' }, tl(o.tutar)),
-          yonetici() ? h('button', { class: 'ikon-btn', type: 'button', title: 'Sil', onclick: function () {
-            onayla(trTarih(o.tarih) + ' tarihli ' + tl(o.tutar) + ' ödemesi silinsin mi?', 'Sil').then(function (ok) { if (ok) sunucu('odemeSil', { id: o.id }).then(function () { bildir('Silindi'); m.kapat(); (sonra || yenile)(); }); });
-          } }, '🗑') : null));
-      }))] : null);
+      oncekiKap);
     var m = modal('💳 Ödeme al', govde, [{ ad: 'Vazgeç' }, { ad: 'Kaydet', sinif: 'ana', tik: function (kapat) {
       var l = satirlar.map(function (s) { return { yontem: s.yontem.value, tutar: Number(s.tutar.value || 0) }; }).filter(function (s) { return s.tutar > 0; });
       var fiyatDegisti = toplam !== orjToplam && toplam !== null;
@@ -3254,7 +3364,19 @@ function odemeAl(k, sonra) {
       return once.then(function () { return sunucu('odemeKaydet', { kaynak_tip: k.kaynak_tip, kaynak_id: k.kaynak_id, danisan_id: k.danisan_id, misafir: k.misafir, servis: k.servis, tarih: tarih.value, aciklama: aciklama.value, satirlar: l, bolme: k.bolme || null })
         .then(function (r) { kapat(); bildir(tl(r.toplam) + ' ödeme kaydedildi'); (sonra || yenile)(); }); });
     } }]);
-  });
+    istek.then(function (onceki) {
+      odenen = onceki.reduce(function (a, b) { return a + Number(b.tutar || 0); }, 0);
+      kartGuncelle();
+      if (!elleDegisti && satirlar.length === 1) satirlar[0].tutar.value = kalan === '' ? '' : kalan;
+      guncelle();
+      if (onceki.length) oncekiKap.appendChild(h('div', null, h('h3', null, 'Önceki ödemeler'), h('div', { class: 'kart ince' }, onceki.map(function (o) {
+        return h('div', { class: 'olcum' }, h('span', null, trTarih(o.tarih) + ' · ' + o.yontem), h('span', { class: 'satir', style: 'gap:6px' }, h('b', { class: 'para' }, tl(o.tutar)),
+          yonetici() ? h('button', { class: 'ikon-btn', type: 'button', title: 'Sil', onclick: function () {
+            onayla(trTarih(o.tarih) + ' tarihli ' + tl(o.tutar) + ' ödemesi silinsin mi?', 'Sil').then(function (ok) { if (ok) sunucu('odemeSil', { id: o.id }).then(function () { bildir('Silindi'); m.kapat(); (sonra || yenile)(); }); });
+          } }, '🗑') : null));
+      }))));
+    }).catch(function () {});
+  })();
 }
 
 function odemeRozet(x) {
