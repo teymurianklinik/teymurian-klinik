@@ -436,6 +436,7 @@ function trSirala(a, b) { return a.localeCompare(b, 'tr'); }
 /* =================================================================== PROFİL / GEZİNME */
 var SEKMELER = [
   { id: 'bugun', ad: 'Bugün', ik: '📅' },
+  { id: 'genel', ad: 'Program', ik: '🗓️' },
   { id: 'fizik', ad: 'Fizik Tedavi', ik: '🩺' },
   { id: 'reformer', ad: 'Reformer', ik: '🧘' },
   { id: 'masaj', ad: 'Masaj', ik: '💆' },
@@ -447,7 +448,7 @@ function yonetici() { return !S.profil || S.profil.id === 'yonetici' || S.profil
 function izinliSekmeler() {
   if (yonetici()) return SEKMELER;
   var s = S.profil.servis;
-  return SEKMELER.filter(function (x) { return ['bugun', 'danisanlar', 'ayarlar', s].indexOf(x.id) >= 0; });
+  return SEKMELER.filter(function (x) { return ['bugun', 'genel', 'danisanlar', 'ayarlar', s].indexOf(x.id) >= 0; });
 }
 
 function menuCiz() {
@@ -551,14 +552,35 @@ function rvKart(r, sec) {
     tasiFormu({ tip: 'rv', r: r, tarih: r.tarih, saat: r.saat, personel: r.personel || '' });
   } }, '📅 Ertele'));
   ak.appendChild(h('button', { class: 'btn kucuk', type: 'button', onclick: function () { randevuFormu(r, sec.sonra); } }, 'Düzenle'));
-  if (!r.paket_id && r.durum !== 'İptal' && r.odeme_durumu !== 'Ödendi') {
+  // Fizik tedavi içinde masaj
+  if (r.servis === 'fizik' && r.durum !== 'İptal') {
+    ak.appendChild(h('button', { class: 'btn kucuk', type: 'button', onclick: function () {
+      document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = '';
+      fizikMasajFormu(r, sec.sonra);
+    } }, r.bagli ? '💆 Masajı düzenle' : '💆 Masaj da yapıldı'));
+  }
+  var masajBagli = r.servis === 'masaj' && r.bagli_id;
+  var birlesik = r.servis === 'fizik' && r.bagli;
+  var odendi = birlesik ? (r.odeme_durumu === 'Ödendi' && r.bagli.odeme_durumu === 'Ödendi') : r.odeme_durumu === 'Ödendi';
+  if (!r.paket_id && !masajBagli && r.durum !== 'İptal' && !odendi) {
     var varsUcret = r.ucret !== '' && r.ucret != null ? r.ucret : r.servis === 'fizik' ? ayar('fizik_seans_ucreti', 2800) : r.servis === 'reformer' ? ayar('bireysel_seans_ucreti', 2000) : '';
     ak.appendChild(h('button', { class: 'btn kucuk', type: 'button', onclick: function () {
       document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = '';
-      odemeAl({ kaynak_tip: 'randevu', kaynak_id: r.id, danisan_id: r.danisan_id, misafir: r.danisan_id ? '' : r.danisan, servis: r.servis, toplam: varsUcret, baslik: r.danisan + ' · ' + trTarih(r.tarih) + ' ' + r.saat + (r.hizmet ? ' · ' + r.hizmet : '') }, sec.sonra);
+      var temel = { kaynak_tip: 'randevu', kaynak_id: r.id, danisan_id: r.danisan_id, misafir: r.danisan_id ? '' : r.danisan, servis: r.servis, toplam: varsUcret, baslik: r.danisan + ' · ' + trTarih(r.tarih) + ' ' + r.saat + (r.hizmet ? ' · ' + r.hizmet : '') };
+      if (birlesik) {
+        var fu = Number(varsUcret || 0), mu = Number(r.bagli.ucret || 0);
+        temel.toplam = fu + mu;
+        temel.baslik = r.danisan + ' · ' + trTarih(r.tarih) + ' · fizik tedavi ' + tl(fu) + ' + masaj ' + tl(mu);
+        temel.kaynak_idler = [r.id, r.bagli.id];
+        temel.bolme = [{ kaynak_id: r.id, servis: 'fizik', kaynak_tip: 'randevu', pay: fu }, { kaynak_id: r.bagli.id, servis: 'masaj', kaynak_tip: 'randevu', pay: mu }];
+      }
+      odemeAl(temel, sec.sonra);
     } }, '💳 Ödeme'));
   }
-  if (r.odeme_durumu) ak.appendChild(odemeRozet(r));
+  if (birlesik) {
+    var bd = { odeme_durumu: odendi ? 'Ödendi' : (r.odenen || r.bagli.odenen) ? 'Kısmi' : 'Ödenmedi', borc: (r.borc || 0) + (r.bagli.borc || 0) };
+    ak.appendChild(odemeRozet(bd));
+  } else if (r.odeme_durumu && !masajBagli) ak.appendChild(odemeRozet(r));
   var wa = waLink(r.telefon, 'Merhaba, ' + trTarih(r.tarih, true) + ' saat ' + r.saat + ' için Teymurian Wellness Center randevunuzu hatırlatmak isteriz. Onaylıyor musunuz?');
   return h('div', { class: 'kart ince rv ' + r.servis + (r.durum === 'İptal' ? ' iptal' : '') },
     h('div', { class: 'saat' }, r.saat, h('small', null, (r.sure_dk || 60) + ' dk'), sec.tarihGoster ? h('small', null, trTarih(r.tarih)) : null),
@@ -572,6 +594,8 @@ function rvKart(r, sec) {
         r.hizmet ? h('span', null, '· ' + r.hizmet) : null,
         r.ucret !== '' && r.ucret != null ? h('span', { style: evet(r.ucret_ozel) ? 'color:var(--onay);font-weight:600' : '' }, '· ' + Number(r.ucret).toLocaleString('tr-TR') + ' TL' + (evet(r.ucret_ozel) ? ' (özel ücret)' : '')) : null,
         paketRozet(r)),
+      r.bagli && r.servis === 'fizik' ? h('div', { class: 'kucuk', style: 'margin-top:4px;color:var(--masaj);font-weight:600' }, '💆 Masaj ' + r.bagli.saat + '–' + saatStr(dk(r.bagli.saat) + Number(r.bagli.sure_dk || 30)) + ' · ' + (r.bagli.personel || '') + (r.bagli.ucret !== '' && r.bagli.ucret != null ? ' · ' + tl(r.bagli.ucret) : '')) : null,
+      r.servis === 'masaj' && r.bagli_id ? h('div', { class: 'kucuk', style: 'margin-top:4px;color:var(--fizik);font-weight:600' }, '🩺 Fizik tedavi seansı içinde · ödeme fizik tedavi randevusundan alınır') : null,
       r.not ? h('div', { class: 'kucuk', style: 'margin-top:4px' }, '📝 ' + r.not) : null,
       ak),
     h('div', { class: 'sag', style: 'text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end' },
@@ -2233,19 +2257,25 @@ function cikisYap() {
 }
 
 /* =================================================================== HAFTALIK TAKVİM */
-var TK_PX = { fizik: 1.25, masaj: 1.25, reformer: 1.7 };
+var TK_PX = { fizik: 1.25, masaj: 1.25, reformer: 1.7, fr: 1.6 };
 
 function haftaTakvim(kap, servis) {
   var bas = haftaBasi(S.tarih['h_' + servis] || bugun());
   return sunucu('hafta', { servis: servis, bas: bas }).then(function (v) { takvimCiz(kap, servis, v); return v; });
 }
 
+/** Takvim şeritleri. Her şerit bir bölüme (servis) ve gerekirse bir personele aittir. 'fr' = fizik + reformer yan yana */
 function seritler(servis, v) {
-  if (servis !== 'masaj') return [{ ad: servis === 'fizik' ? ((personel('fizik')[0] || {}).ad || '') : 'Hatice', hepsi: true }];
-  var l = personel('masaj').map(function (p) { return { ad: p.ad, p: p }; });
+  if (servis === 'fr') {
+    var amir = personel('fizik')[0] || { ad: 'Fizik tedavi' }, hat = personel('reformer')[0] || { ad: 'Reformer' };
+    return [{ ad: amir.ad, p: amir.id ? amir : null, servis: 'fizik', hepsi: true, renk: 'var(--fizik)' },
+      { ad: hat.ad, p: hat.id ? hat : null, servis: 'reformer', hepsi: true, renk: 'var(--reformer)' }];
+  }
+  if (servis !== 'masaj') return [{ ad: servis === 'fizik' ? ((personel('fizik')[0] || {}).ad || '') : 'Hatice', hepsi: true, servis: servis }];
+  var l = personel('masaj').map(function (p) { return { ad: p.ad, p: p, servis: 'masaj', renk: p.renk }; });
   var bilinen = l.map(function (x) { return x.ad; });
-  if (v.randevular.some(function (r) { return r.durum !== 'İptal' && bilinen.indexOf(r.personel) < 0; })) l.push({ ad: 'Atanmamış', atanmamis: true });
-  if (!l.length) l.push({ ad: 'Masaj', hepsi: true });
+  if (v.randevular.some(function (r) { return r.servis === 'masaj' && r.durum !== 'İptal' && bilinen.indexOf(r.personel) < 0; })) l.push({ ad: 'Atanmamış', atanmamis: true, servis: 'masaj' });
+  if (!l.length) l.push({ ad: 'Masaj', hepsi: true, servis: 'masaj' });
   return l;
 }
 
@@ -2262,25 +2292,35 @@ function yerlestir(olaylar) {
   return olaylar;
 }
 
-function takvimCiz(kap, servis, v) {
+/** sec: {navGizle, baslik} — genel programda iki takvim tek hafta seçimiyle birlikte gösterilir */
+function takvimCiz(kap, servis, v, sec) {
+  sec = sec || {};
   var bas = v.bas, son = v.tarihler[v.tarihler.length - 1];
   var acilis = dk(ayar('acilis', '11:00')), kapanis = dk(ayar('kapanis', '21:00'));
   var telefon = window.innerWidth < 760;
-  var PX = TK_PX[servis] * (telefon ? 1.3 : 1), H = (kapanis - acilis) * PX;
+  var PX = (TK_PX[servis] || 1.3) * (telefon ? 1.3 : 1), H = (kapanis - acilis) * PX;
   var rv = v.randevular.filter(function (r) { return r.durum !== 'İptal'; });
-  var tatiller = v.tatiller || {};
-  var sarmal = h('div', { class: 'tk-sarmal' + (S.tamEkran ? ' tam' : '') });
+  var tatilAl = function (sv, t) { return v.tatillerS ? (v.tatillerS[sv] || {})[t] : (v.tatiller || {})[t]; };
+  var sl = seritler(servis, v);
+  var svListe = sl.map(function (s) { return s.servis; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+  var anahtar = servis;
+  var tam = S.tamEkran === anahtar;
+  var sarmal = h('div', { class: 'tk-sarmal' + (tam ? ' tam' : '') });
   kap.appendChild(sarmal);
 
   sarmal.appendChild(h('div', { class: 'tk-arac' },
-    tarihGezgin(bas, 7, function (x) { S.tarih['h_' + servis] = x; yenile(); }, trTarih(bas) + ' – ' + trTarih(son)),
+    sec.navGizle ? h('h2', { style: 'margin:0' }, sec.baslik || '') : tarihGezgin(bas, 7, function (x) { S.tarih['h_' + servis] = x; yenile(); }, trTarih(bas) + ' – ' + trTarih(son)),
     h('div', { class: 'satir', style: 'gap:6px' },
-      h('button', { class: 'btn kucuk', type: 'button', onclick: function () { haftaKopyala(servis, bas); } }, '⧉ Geçen hafta'),
-      h('button', { class: 'btn kucuk', type: 'button', onclick: function () { tatilListesi(servis); } }, '🏖 Tatiller'),
-      h('button', { class: 'btn kucuk ana', type: 'button', onclick: function () { S.tamEkran = !S.tamEkran; sarmal.classList.toggle('tam', S.tamEkran); document.body.style.overflow = S.tamEkran ? 'hidden' : ''; this.textContent = S.tamEkran ? '✕ Küçült' : '⛶ Tam ekran'; } }, S.tamEkran ? '✕ Küçült' : '⛶ Tam ekran'))));
-  if (S.tamEkran) document.body.style.overflow = 'hidden';
+      servis !== 'fr' ? h('button', { class: 'btn kucuk', type: 'button', onclick: function () { haftaKopyala(servis, bas); } }, '⧉ Geçen hafta') : null,
+      h('button', { class: 'btn kucuk', type: 'button', onclick: function () { tatilListesi(svListe[0]); } }, '🏖 Tatiller'),
+      h('button', { class: 'btn kucuk ana', type: 'button', onclick: function () {
+        S.tamEkran = S.tamEkran === anahtar ? null : anahtar;
+        var acik = S.tamEkran === anahtar;
+        sarmal.classList.toggle('tam', acik); document.body.style.overflow = acik ? 'hidden' : ''; this.textContent = acik ? '✕ Küçült' : '⛶ Tam ekran';
+      } }, tam ? '✕ Küçült' : '⛶ Tam ekran'))));
+  if (tam) document.body.style.overflow = 'hidden';
 
-  if (servis === 'reformer' && v.grupsuzDonem && v.grupsuzDonem.length) {
+  if (svListe.indexOf('reformer') >= 0 && v.grupsuzDonem && v.grupsuzDonem.length) {
     var d0 = v.grupsuzDonem[0];
     sarmal.appendChild(h('div', { class: 'uyari tk-ipucu', style: 'margin-top:10px' }, donemAd(d0) + ' için grup tanımlı değil. ',
       h('button', { class: 'btn kucuk', type: 'button', onclick: function () { donemKopyala(donemEkle(d0, -1), d0); } }, donemAd(donemEkle(d0, -1)) + ' gruplarını kopyala')));
@@ -2290,23 +2330,29 @@ function takvimCiz(kap, servis, v) {
   rv.forEach(function (r) { if (say[r.durum] !== undefined) say[r.durum]++; });
   var gy = { Geldi: 0, Gelmedi: 0, 'Haber verdi': 0 };
   if (v.gruplar) Object.keys(v.gruplar).forEach(function (t) { v.gruplar[t].forEach(function (g) { g.yoklama.forEach(function (y) { gy[y.durum] = (gy[y.durum] || 0) + 1; }); }); });
+  var tatilSay = 0; v.tarihler.forEach(function (t) { if (svListe.some(function (s) { return tatilAl(s, t) !== undefined; })) tatilSay++; });
   sarmal.appendChild(h('div', { class: 'tk-ozet' },
     servis === 'reformer' ? [rozet('Grup: ' + gy.Geldi + ' geldi', 'd-geldi'), rozet(gy.Gelmedi + ' gelmedi', 'd-gelmedi'), rozet(gy['Haber verdi'] + ' haber verdi', 'd-haber'), rozet('Bireysel: ' + rv.length, 's-reformer')] :
-      [rozet(rv.length + ' randevu', 's-' + servis), rozet(say['Onay bekliyor'] + ' onay bekliyor', 'd-onay'), rozet(say['Onaylandı'] + ' onaylı', 'd-onaylandi'), rozet(say['Geldi'] + ' geldi', 'd-geldi'), say['Gelmedi'] ? rozet(say['Gelmedi'] + ' gelmedi', 'd-gelmedi') : null],
-    Object.keys(tatiller).length ? rozet('🏖 ' + Object.keys(tatiller).length + ' tatil günü', 'd-onay') : null,
-    h('span', { class: 'kucuk soluk' }, 'Boş alana dokunun: randevu. Gün başlığına dokunun: tatil.')));
+      [rozet(rv.length + ' randevu', 's-' + (servis === 'fr' ? 'fizik' : servis)), rozet(say['Onay bekliyor'] + ' onay bekliyor', 'd-onay'), rozet(say['Onaylandı'] + ' onaylı', 'd-onaylandi'), rozet(say['Geldi'] + ' geldi', 'd-geldi'), say['Gelmedi'] ? rozet(say['Gelmedi'] + ' gelmedi', 'd-gelmedi') : null,
+        v.gruplar ? rozet('Grup: ' + gy.Geldi + ' geldi', 's-reformer') : null],
+    tatilSay ? rozet('🏖 ' + tatilSay + ' tatil günü', 'd-onay') : null,
+    h('span', { class: 'kucuk soluk' }, 'Boş alana dokunun: randevu. Gün başlığına dokunun: tatil. Seansı basılı tutup sürükleyin: taşı.')));
 
-  var sl = seritler(servis, v);
   var tkCtx = { acilis: acilis, kapanis: kapanis, PX: PX, servis: servis, kap: null };
-  var gunGen = servis === 'masaj' ? Math.max(telefon ? 150 : 120, sl.length * (telefon ? 92 : 96)) : (telefon ? 140 : 150);
+  var gunGen = sl.length > 1 ? Math.max(telefon ? 150 : 120, sl.length * (telefon ? 92 : 96)) : (telefon ? 140 : 150);
   var grid = h('div', { class: 'tk', style: 'grid-template-columns:44px repeat(' + v.tarihler.length + ',minmax(' + gunGen + 'px,1fr));min-width:' + (44 + v.tarihler.length * gunGen) + 'px' });
   grid.appendChild(h('div', { class: 'tk-bas kose' }));
   v.tarihler.forEach(function (t) {
-    var tt = tatiller[t];
-    grid.appendChild(h('div', { class: 'tk-bas' + (t === bugun() ? ' bugun' : '') + (tt !== undefined ? ' tatil' : ''), title: 'Tatil ekle / kaldır', onclick: function () { gunMenu(servis, t, tt); } },
+    var tatilliler = svListe.filter(function (s) { return tatilAl(s, t) !== undefined; });
+    var not = tatilliler.length ? tatilAl(tatilliler[0], t) : undefined;
+    grid.appendChild(h('div', { class: 'tk-bas' + (t === bugun() ? ' bugun' : '') + (tatilliler.length ? ' tatil' : ''), title: 'Tatil ekle / kaldır', onclick: function () {
+      if (svListe.length === 1) return gunMenu(svListe[0], t, tatilAl(svListe[0], t));
+      if (tatilliler.length) return tatilListesi(tatilliler[0]);
+      tatilFormu({ bas: t, bit: t, servisler: svListe });
+    } },
       GUN_KISA[gunNo(t)] + ' ' + trTarih(t).split(' ').slice(0, 2).join(' '),
-      tt !== undefined ? h('span', { class: 'tatil-not' }, '🏖 ' + (tt || 'Tatil')) : null,
-      sl.length > 1 ? h('div', { class: 'seritler' }, sl.map(function (s) { return h('span', { style: 'color:' + ((s.p && s.p.renk) || 'inherit') + ';font-weight:700' }, s.ad); })) : null));
+      tatilliler.length ? h('span', { class: 'tatil-not' }, '🏖 ' + (not || 'Tatil') + (svListe.length > 1 && tatilliler.length < svListe.length ? ' (' + tatilliler.map(function (s) { return SERVIS_AD[s]; }).join(', ') + ')' : '')) : null,
+      sl.length > 1 ? h('div', { class: 'seritler' }, sl.map(function (s) { return h('span', { style: 'color:' + (s.renk || 'inherit') + ';font-weight:700' }, s.ad); })) : null));
   });
   var eksen = h('div', { class: 'tk-eksen', style: 'height:' + H + 'px' });
   for (var m = acilis; m <= kapanis; m += 60) eksen.appendChild(h('b', { style: 'top:' + Math.max(7, (m - acilis) * PX) + 'px' }, saatStr(m)));
@@ -2315,30 +2361,31 @@ function takvimCiz(kap, servis, v) {
   var cizgi = 'background-image:repeating-linear-gradient(to bottom,#e7e0d4 0,#e7e0d4 1px,transparent 1px,transparent ' + (60 * PX) + 'px),repeating-linear-gradient(to bottom,#f3eee6 0,#f3eee6 1px,transparent 1px,transparent ' + (30 * PX) + 'px)';
   v.tarihler.forEach(function (t) {
     var gn = gunNo(t);
-    var tt = tatiller[t];
     var gun = h('div', { class: 'tk-gun', style: 'height:' + H + 'px' });
-    var kapaliGun = servis !== 'masaj' && String(ayar('fizik_reformer_gunler', '1,2,3,4,5')).split(',').map(Number).indexOf(gn) < 0;
     sl.forEach(function (s) {
-      var serit = h('div', { class: 'tk-serit', 'data-tarih': t, 'data-personel': s.p ? s.ad : '', style: cizgi + (sl.length > 1 && s.p && s.p.renk ? ';box-shadow:inset 0 3px 0 ' + s.p.renk : '') });
-      var izinli = s.p && String(s.p.izin_gunleri || '').split(',').filter(String).map(Number).indexOf(gn) >= 0;
+      var tt = tatilAl(s.servis, t);
+      var kapaliGun = s.servis !== 'masaj' && String(ayar('fizik_reformer_gunler', '1,2,3,4,5')).split(',').map(Number).indexOf(gn) < 0;
+      var serit = h('div', { class: 'tk-serit', 'data-tarih': t, 'data-personel': s.p && s.servis === 'masaj' ? s.ad : '', 'data-servis': s.servis,
+        style: cizgi + (sl.length > 1 && s.renk ? ';box-shadow:inset 0 3px 0 ' + s.renk : '') });
+      var izinli = s.p && s.servis === 'masaj' && String(s.p.izin_gunleri || '').split(',').filter(String).map(Number).indexOf(gn) >= 0;
       if (tt !== undefined) serit.appendChild(h('div', { class: 'tk-tatil' }, '🏖 Tatil', tt ? h('div', { style: 'font-weight:400' }, tt) : null));
       else if (kapaliGun || izinli) serit.appendChild(h('div', { class: 'tk-kapali', style: 'top:0;height:100%' }, izinli ? s.ad + ' izinli' : 'Kapalı'));
-      if (s.p && s.p.mola_bas && s.p.mola_bit && !izinli && tt === undefined) {
+      if (s.p && s.servis === 'masaj' && s.p.mola_bas && s.p.mola_bit && !izinli && tt === undefined) {
         serit.appendChild(h('div', { class: 'tk-kapali', style: 'top:' + ((dk(s.p.mola_bas) - acilis) * PX) + 'px;height:' + ((dk(s.p.mola_bit) - dk(s.p.mola_bas)) * PX) + 'px' }, 'öğle arası'));
       }
       var olaylar = [];
       rv.filter(function (r) {
-        if (r.tarih !== t) return false;
+        if (r.tarih !== t || r.servis !== s.servis) return false;
         if (s.hepsi) return true;
         if (s.atanmamis) return sl.every(function (x) { return x.ad !== r.personel; });
         return r.personel === s.ad;
       }).forEach(function (r) { var b = dk(r.saat); olaylar.push({ bas: b, son: b + (Number(r.sure_dk) || 60), r: r }); });
-      if (servis === 'reformer' && v.gruplar && v.gruplar[t]) v.gruplar[t].forEach(function (g) { var b = dk(g.saat); olaylar.push({ bas: b, son: b + (Number(g.sure_dk) || 60), g: g }); });
+      if (s.servis === 'reformer' && v.gruplar && v.gruplar[t]) v.gruplar[t].forEach(function (g) { var b = dk(g.saat); olaylar.push({ bas: b, son: b + (Number(g.sure_dk) || 60), g: g }); });
       yerlestir(olaylar).forEach(function (o) {
         var stil = 'top:' + ((o.bas - acilis) * PX + 1) + 'px;height:' + Math.max(18, (o.son - o.bas) * PX - 2) + 'px;left:calc(' + (o.k / o.n * 100) + '% + 2px);width:calc(' + (100 / o.n) + '% - 4px)';
-        var blok = o.g ? grupBlok(o, stil, t) : rvBlok(o, stil + (servis === 'masaj' && s.p && s.p.renk ? ';border-left-color:' + s.p.renk : ''));
+        var blok = o.g ? grupBlok(o, stil, t) : rvBlok(o, stil + (s.servis === 'masaj' && s.renk ? ';border-left-color:' + s.renk : ''));
         serit.appendChild(blok);
-        tkSurukleBagla(blok, o.g ? { tip: 'grup', g: o.g, tarih: t, saat: o.g.saat, sure: o.son - o.bas, personel: '' } : { tip: 'rv', r: o.r, tarih: t, saat: o.r.saat, sure: o.son - o.bas, personel: o.r.personel || '' }, tkCtx);
+        tkSurukleBagla(blok, o.g ? { tip: 'grup', g: o.g, tarih: t, saat: o.g.saat, sure: o.son - o.bas, personel: '', servis: 'reformer' } : { tip: 'rv', r: o.r, tarih: t, saat: o.r.saat, sure: o.son - o.bas, personel: o.r.personel || '', servis: o.r.servis }, tkCtx);
       });
       var hayalet = h('div', { class: 'tk-hayalet gizli' }, h('span'));
       serit.appendChild(hayalet);
@@ -2353,7 +2400,7 @@ function takvimCiz(kap, servis, v) {
         if (tt !== undefined) return bildir('Bu gün tatil' + (tt ? ' (' + tt + ')' : '') + '. Tatili kaldırmak için gün başlığına dokunun.', true);
         if (kapaliGun) return bildir('Bu gün kapalı', true);
         if (izinli) return bildir(s.ad + ' bu gün izinli', true);
-        bosAlan(servis, t, saatStr(dakika(e)), s);
+        bosAlan(s.servis, t, saatStr(dakika(e)), s);
       });
       gun.appendChild(serit);
     });
@@ -2367,9 +2414,9 @@ function takvimCiz(kap, servis, v) {
     var i = v.tarihler.indexOf(bugun());
     if (i > 0 && telefon) kapTk.scrollLeft = Math.max(0, i * gunGen - 10);
     var now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-    if (S._tkKaydir && S._tkKaydir[servis] != null) kapTk.scrollTop = S._tkKaydir[servis];
+    if (S._tkKaydir && S._tkKaydir[anahtar] != null) kapTk.scrollTop = S._tkKaydir[anahtar];
     else if (i >= 0 && nm > acilis + 60) kapTk.scrollTop = Math.max(0, (Math.min(nm, kapanis) - acilis - 60) * PX);
-    kapTk.addEventListener('scroll', function () { S._tkKaydir = S._tkKaydir || {}; S._tkKaydir[servis] = kapTk.scrollTop; });
+    kapTk.addEventListener('scroll', function () { S._tkKaydir = S._tkKaydir || {}; S._tkKaydir[anahtar] = kapTk.scrollTop; });
   }, 30);
 }
 
@@ -2536,6 +2583,24 @@ GORUNUMLER.reformer = function () {
   if (a.aktif === 'telafi') return telafiPaneli(govde);
   govde.appendChild(h('div', { class: 'kucuk soluk' }, 'Grup kutusuna dokunun: kimin geldiğini işaretleyin (✓ geldi, ✗ gelmedi, H haber verdi). Çarşamba telafi dersine katılanları da aynı yerden ekleyin.'));
   return haftaTakvim(govde, 'reformer');
+};
+
+/** Ana panel: tüm personelin haftalık programı — üstte Amir + Hatice, altta Putu + Siri */
+GORUNUMLER.genel = function () {
+  var kap = sayfa();
+  var bas = haftaBasi(S.tarih.h_genel || bugun());
+  kap.appendChild(h('div', { class: 'satir ara' }, h('h1', null, 'Genel program'),
+    h('button', { class: 'btn ana', type: 'button', onclick: function () { randevuFormu({ tarih: bugun() }); } }, '+ Randevu')));
+  kap.appendChild(tarihGezgin(bas, 7, function (x) { S.tarih.h_genel = x; yenile(); }, trTarih(bas) + ' – ' + trTarih(tEkle(bas, 6))));
+  var ust = h('div', { style: 'margin-top:14px' }), alt = h('div', { style: 'margin-top:22px' });
+  kap.appendChild(ust); kap.appendChild(alt);
+  return Promise.all([
+    sunucu('hafta', { servisler: ['fizik', 'reformer'], bas: bas }),
+    sunucu('hafta', { servis: 'masaj', bas: bas })
+  ]).then(function (s) {
+    takvimCiz(ust, 'fr', s[0], { navGizle: true, baslik: '🩺 Fizik tedavi · 🧘 Reformer' });
+    takvimCiz(alt, 'masaj', s[1], { navGizle: true, baslik: '💆 Masaj' });
+  });
 };
 
 GORUNUMLER.masaj = function () {
@@ -2718,7 +2783,7 @@ function tkSurukleBagla(el, bilgi, ctx) {
     var r = s.getBoundingClientRect();
     var d = ctx.acilis + Math.round((y - ofset - r.top) / ctx.PX / 15) * 15;
     d = Math.max(ctx.acilis, Math.min(ctx.kapanis - 15, d));
-    return { serit: s, tarih: s.dataset.tarih, personel: s.dataset.personel || '', dakika: d };
+    return { serit: s, tarih: s.dataset.tarih, personel: s.dataset.personel || '', servis: s.dataset.servis || '', dakika: d };
   };
   var kenarKaydir = function (x, y) {
     var k = ctx.kap; if (!k) return;
@@ -2735,7 +2800,7 @@ function tkSurukleBagla(el, bilgi, ctx) {
     hayalet.style.left = r.left + 'px'; hayalet.style.width = r.width + 'px';
     hayalet.style.top = (r.top + (hedef.dakika - ctx.acilis) * ctx.PX) + 'px';
     hayalet.style.height = Math.max(20, bilgi.sure * ctx.PX) + 'px';
-    hayalet.textContent = GUN_KISA[gunNo(hedef.tarih)] + ' ' + trTarih(hedef.tarih).split(' ').slice(0, 2).join(' ') + ' · ' + saatStr(hedef.dakika) + (hedef.personel && ctx.servis === 'masaj' ? ' · ' + hedef.personel : '');
+    hayalet.textContent = GUN_KISA[gunNo(hedef.tarih)] + ' ' + trTarih(hedef.tarih).split(' ').slice(0, 2).join(' ') + ' · ' + saatStr(hedef.dakika) + (hedef.personel && bilgi.servis === 'masaj' ? ' · ' + hedef.personel : '') + (hedef.servis && hedef.servis !== bilgi.servis ? ' ✕ farklı bölüm' : '');
   };
   var basla = function (x, y) {
     aktif = true; el.classList.add('tk-suruklenen');
@@ -2748,9 +2813,10 @@ function tkSurukleBagla(el, bilgi, ctx) {
     var hd = hedef; temizle(); el._surukleBitti = Date.now();
     if (!hd) return;
     var yeniSaat = saatStr(hd.dakika);
-    var ayniPer = ctx.servis !== 'masaj' || !hd.personel || hd.personel === bilgi.personel;
+    if (hd.servis && bilgi.servis && hd.servis !== bilgi.servis) return bildir('Seans sadece kendi bölümünün sütununa taşınabilir', true);
+    var ayniPer = bilgi.servis !== 'masaj' || !hd.personel || hd.personel === bilgi.personel;
     if (hd.tarih === bilgi.tarih && yeniSaat === bilgi.saat && ayniPer) return;
-    tasimaYap(bilgi, hd.tarih, yeniSaat, ctx.servis === 'masaj' ? hd.personel : '');
+    tasimaYap(bilgi, hd.tarih, yeniSaat, bilgi.servis === 'masaj' ? hd.personel : '');
   };
   el.addEventListener('mousedown', function (e) {
     if (e.button !== 0) return;
@@ -3115,7 +3181,7 @@ function aylikHesapKutusu(p, doldur) {
 /** k: {kaynak_tip, kaynak_id, danisan_id, misafir, servis, toplam, baslik} */
 function odemeAl(k, sonra) {
   var oran = Number(ayar('pos_komisyon', 3));
-  sunucu('odemeler', { kaynak_id: k.kaynak_id || '__yok__' }).then(function (onceki) {
+  sunucu('odemeler', k.kaynak_idler ? { kaynak_idler: k.kaynak_idler } : { kaynak_id: k.kaynak_id || '__yok__' }).then(function (onceki) {
     var odenen = onceki.reduce(function (a, b) { return a + Number(b.tutar || 0); }, 0);
     var toplam = k.toplam === '' || k.toplam == null ? null : Number(k.toplam);
     var orjToplam = toplam;
@@ -3154,7 +3220,7 @@ function odemeAl(k, sonra) {
     };
     ozelCb.addEventListener('change', function () { ozelTutar.classList.toggle('gizli', !ozelCb.checked); if (ozelCb.checked) ozelTutar.focus(); ozelUygula(); });
     ozelTutar.addEventListener('input', ozelUygula);
-    var ucretKutu = (k.kaynak_tip === 'paket' || k.kaynak_tip === 'randevu') ? h('div', { style: 'margin-bottom:10px' },
+    var ucretKutu = ((k.kaynak_tip === 'paket' || k.kaynak_tip === 'randevu') && !k.bolme) ? h('div', { style: 'margin-bottom:10px' },
       h('label', { class: 'satir kucuk', style: 'cursor:pointer' }, ozelCb, 'Farklı ücret / indirim'), ozelTutar) : null;
     var tarih = girdi('_t', bugun(), 'date');
     var aciklama = girdi('_a', k.aciklama || '');
@@ -3185,7 +3251,7 @@ function odemeAl(k, sonra) {
       if (!l.length && !fiyatDegisti) { bildir('Tutar girin', true); return false; }
       var once = fiyatDegisti ? sunucu('kaynakUcretGuncelle', { kaynak_tip: k.kaynak_tip, kaynak_id: k.kaynak_id, ucret: toplam }) : Promise.resolve();
       if (!l.length) return once.then(function () { kapat(); bildir('Ücret ' + tl(toplam) + ' olarak güncellendi'); (sonra || yenile)(); });
-      return once.then(function () { return sunucu('odemeKaydet', { kaynak_tip: k.kaynak_tip, kaynak_id: k.kaynak_id, danisan_id: k.danisan_id, misafir: k.misafir, servis: k.servis, tarih: tarih.value, aciklama: aciklama.value, satirlar: l })
+      return once.then(function () { return sunucu('odemeKaydet', { kaynak_tip: k.kaynak_tip, kaynak_id: k.kaynak_id, danisan_id: k.danisan_id, misafir: k.misafir, servis: k.servis, tarih: tarih.value, aciklama: aciklama.value, satirlar: l, bolme: k.bolme || null })
         .then(function (r) { kapat(); bildir(tl(r.toplam) + ' ödeme kaydedildi'); (sonra || yenile)(); }); });
     } }]);
   });
@@ -3429,6 +3495,61 @@ function tabloEkrani(kap) {
     kap.appendChild(h('button', { class: 'btn', type: 'button', style: 'margin-top:10px', onclick: function () { yazdir(tablo); } }, '🖨 Yazdır / PDF'));
     kap.appendChild(h('p', { class: 'kucuk soluk' }, 'Ciro: o ay alınan ödemeler. Giderler: o aya yazılan giderler (ödenmiş ya da ödenmemiş). Net gelir: POS kesintisi düşülmüş tutar.'));
   });
+}
+
+/* =================================================================== FİZİK TEDAVİ İÇİNDE MASAJ */
+function fizikMasajFormu(r, sonra) {
+  var b = r.bagli || null;
+  var terapistler = personel('masaj');
+  var saat = girdi('_ms', b ? b.saat : r.saat, 'time', { step: 300 });
+  var sure = girdi('_md', b ? b.sure_dk : 30, 'number', { min: 10, step: 5 });
+  var sureCip = h('div', { class: 'satir', style: 'gap:4px;margin-top:4px' }, [30, 45, 60, 90].map(function (n) {
+    return h('button', { class: 'btn kucuk', type: 'button', onclick: function () { sure.value = n; ozet(); } }, n + ' dk');
+  }));
+  var kisayol = h('div', { class: 'satir', style: 'gap:4px;margin-top:4px' }, [['Başında', 0], ['+30 dk', 30], ['+45 dk', 45]].map(function (x) {
+    return h('button', { class: 'btn kucuk', type: 'button', onclick: function () { saat.value = saatStr(dk(r.saat) + x[1]); ozet(); } }, x[0]);
+  }));
+  var ter = secim('_mt', terapistler.map(function (p) { return p.ad; }), b ? b.personel : (terapistler[0] || {}).ad);
+  var tur = secim('_mh', [''].concat(S.veri.masajMenu.filter(function (m) { return evet(m.aktif); }).map(function (m) { return m.tur; }).filter(function (x, i, a) { return a.indexOf(x) === i; })), '');
+  var fu = girdi('_fu', r.ucret !== '' && r.ucret != null ? r.ucret : ayar('fizik_seans_ucreti', 2800), 'number', { min: 0, step: 50 });
+  var mu = girdi('_mu', b && b.ucret !== '' && b.ucret != null ? b.ucret : '', 'number', { min: 0, step: 50, placeholder: 'Masaj ücreti' });
+  var top = h('div', { class: 'uyari yesil', style: 'margin-top:8px' });
+  var ozet = function () {
+    var s = dk(saat.value || r.saat), e = s + (Number(sure.value) || 0);
+    bosalt(top).appendChild(h('div', null,
+      h('div', null, '🩺 Fizik tedavi: ' + r.saat + '–' + saatStr(dk(r.saat) + Number(r.sure_dk || 60)) + ' (Amir programında)'),
+      h('div', null, '💆 Masaj: ' + saatStr(s) + '–' + saatStr(e) + ' · ' + ter.value + ' (masaj programında)'),
+      h('b', null, 'Toplam: ' + tl(Number(fu.value || 0) + Number(mu.value || 0)) + ' = fizik ' + tl(fu.value || 0) + ' + masaj ' + tl(mu.value || 0))));
+  };
+  [saat, sure, ter, fu, mu].forEach(function (e) { e.addEventListener('input', ozet); e.addEventListener('change', ozet); });
+  ozet();
+  var butonlar = [{ ad: 'Vazgeç' }];
+  if (b) butonlar.unshift({ ad: 'Masajı kaldır', sinif: 'tehlike', tik: function (kapat) {
+    onayla('Bu seanstaki masaj kaydı kaldırılsın mı? (Masaj programından da silinir.)', 'Kaldır').then(function (ok) {
+      if (ok) sunucu('fizikMasajSil', { randevu_id: r.id }).then(function () { kapat(); bildir('Masaj kaldırıldı'); (sonra || yenile)(); });
+    });
+    return false;
+  } });
+  butonlar.push({ ad: 'Kaydet', sinif: 'ana', tik: function (kapat) {
+    if (mu.value === '') { bildir('Masaj ücretini yazın (ücretsizse 0)', true); return false; }
+    var gonder = function (zorla) {
+      return sunucu('fizikMasajKaydet', { randevu_id: r.id, saat: saat.value, sure_dk: Number(sure.value) || 30, personel: ter.value,
+        hizmet: tur.value ? tur.value + ' ' + (Number(sure.value) || 30) + ' dk (fizik tedavi ile)' : '', fizik_ucret: fu.value, masaj_ucret: mu.value, zorla: zorla }).then(function (s) {
+        if (!s.kaydedildi) return onayla(h('div', null, h('div', { class: 'uyari' }, h('ul', null, s.uyarilar.map(function (u) { return h('li', null, u); }))), h('p', null, 'Yine de kaydedilsin mi?')), 'Yine de kaydet').then(function (ok) { if (ok) gonder(true); });
+        kapat(); bildir('Masaj eklendi: ' + saat.value + ' · ' + ter.value);
+        (sonra || yenile)();
+      });
+    };
+    return gonder(false);
+  } });
+  modal('💆 Fizik tedavi seansında masaj', h('div', null,
+    h('p', { class: 'kucuk soluk', style: 'margin-top:0' }, r.danisan + ' · ' + trTarih(r.tarih, true) + ' ' + r.saat + '. Masaj, masaj programına bu saatte eklenir; ödeme tek seferde alınır ve fizik/masaj paylarına bölünür.'),
+    h('div', { class: 'form-grid' },
+      alanDiv('Masaj başlangıç saati', h('div', null, saat, kisayol)),
+      alanDiv('Süre (dk)', h('div', null, sure, sureCip)),
+      alan('Masajı yapan', ter), alan('Masaj türü (isteğe bağlı)', tur),
+      alan('Fizik tedavi ücreti (TL)', fu), alan('Masaj ücreti (TL)', mu)),
+    top), butonlar);
 }
 </script>
 
