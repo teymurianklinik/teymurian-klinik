@@ -629,7 +629,20 @@ function rvKart(r, sec) {
   var masajBagli = r.servis === 'masaj' && r.bagli_id;
   var birlesik = r.servis === 'fizik' && r.bagli;
   var odendi = birlesik ? (r.odeme_durumu === 'Ödendi' && r.bagli.odeme_durumu === 'Ödendi') : r.odeme_durumu === 'Ödendi';
-  if (!r.paket_id && !masajBagli && r.durum !== 'İptal' && !odendi) {
+  var ucretsiz = r.ucret !== '' && r.ucret != null && Number(r.ucret) === 0;
+  // Sadece isimle kaydedilen kişi (görüşme / tek seferlik) sonradan danışan olarak kaydedilebilir
+  if (!r.danisan_id && r.danisan && r.durum !== 'İptal') ak.appendChild(h('button', { class: 'btn kucuk', type: 'button', onclick: function () {
+    document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = '';
+    var p = String(r.danisan).trim().split(/\s+/);
+    danisanFormu({ ad: p[0], soyad: p.slice(1).join(' '), not: r.tur === 'Görüşme' ? 'Görüşme: ' + trTarih(r.tarih) : '' }, function (d) {
+      sunucu('randevuKaydet', { id: r.id, danisan_id: d.id, misafir: '', servis: r.servis, tarih: r.tarih, saat: r.saat, zorla: true }).then(function () {
+        ONB = {}; try { localStorage.removeItem('tk_onb'); } catch (e) {} // danışan listesi ve haftalar tazelensin
+        bildir(adSoyad(d) + ' danışan olarak kaydedildi; randevu bağlandı');
+        git('danisan', d.id);
+      });
+    });
+  } }, '👤 Danışan olarak kaydet'));
+  if (!r.paket_id && !masajBagli && r.durum !== 'İptal' && !odendi && !ucretsiz) {
     var varsUcret = r.ucret !== '' && r.ucret != null ? r.ucret : r.servis === 'fizik' ? ayar('fizik_seans_ucreti', 2800) : r.servis === 'reformer' ? ayar('bireysel_seans_ucreti', 2000) : '';
     ak.appendChild(h('button', { class: 'btn kucuk', type: 'button', onclick: function () {
       document.querySelectorAll('.perde').forEach(function (p) { p.remove(); }); document.body.style.overflow = '';
@@ -647,7 +660,7 @@ function rvKart(r, sec) {
   if (birlesik) {
     var bd = { odeme_durumu: odendi ? 'Ödendi' : (r.odenen || r.bagli.odenen) ? 'Kısmi' : 'Ödenmedi', borc: (r.borc || 0) + (r.bagli.borc || 0) };
     ak.appendChild(odemeRozet(bd));
-  } else if (r.odeme_durumu && !masajBagli) ak.appendChild(odemeRozet(r));
+  } else if (r.odeme_durumu && !masajBagli && !ucretsiz) ak.appendChild(odemeRozet(r));
   var wa = waLink(r.telefon, 'Merhaba, ' + trTarih(r.tarih, true) + ' saat ' + r.saat + ' için Teymurian Wellness Center randevunuzu hatırlatmak isteriz. Onaylıyor musunuz?');
   return h('div', { class: 'kart ince rv ' + r.servis + (r.durum === 'İptal' ? ' iptal' : '') },
     h('div', { class: 'saat' }, r.saat, h('small', null, (r.sure_dk || 60) + ' dk'), sec.tarihGoster ? h('small', null, trTarih(r.tarih)) : null),
@@ -659,7 +672,7 @@ function rvKart(r, sec) {
         r.personel ? h('span', null, r.personel) : null,
         r.tur ? h('span', null, '· ' + r.tur) : null,
         r.hizmet ? h('span', null, '· ' + r.hizmet) : null,
-        r.ucret !== '' && r.ucret != null ? h('span', { style: evet(r.ucret_ozel) ? 'color:var(--onay);font-weight:600' : '' }, '· ' + Number(r.ucret).toLocaleString('tr-TR') + ' TL' + (evet(r.ucret_ozel) ? ' (özel ücret)' : '')) : null,
+        ucretsiz ? h('span', null, '· ücretsiz') : r.ucret !== '' && r.ucret != null ? h('span', { style: evet(r.ucret_ozel) ? 'color:var(--onay);font-weight:600' : '' }, '· ' + Number(r.ucret).toLocaleString('tr-TR') + ' TL' + (evet(r.ucret_ozel) ? ' (özel ücret)' : '')) : null,
         paketRozet(r)),
       r.bagli && r.servis === 'fizik' ? h('div', { class: 'kucuk', style: 'margin-top:4px;color:var(--masaj);font-weight:600' }, '💆 Masaj ' + r.bagli.saat + '–' + saatStr(dk(r.bagli.saat) + Number(r.bagli.sure_dk || 30)) + ' · ' + (r.bagli.personel || '') + (r.bagli.ucret !== '' && r.bagli.ucret != null ? ' · ' + tl(r.bagli.ucret) : '')) : null,
       r.servis === 'masaj' && r.bagli_id ? h('div', { class: 'kucuk', style: 'margin-top:4px;color:var(--fizik);font-weight:600' }, '🩺 Fizik tedavi seansı içinde · ödeme fizik tedavi randevusundan alınır') : null,
@@ -1047,12 +1060,14 @@ function randevuFormu(r, sonra) {
   var dCiz = function () { danBtn.textContent = secili ? '👤 ' + (secili.ad + ' ' + (secili.soyad || '')).trim() : (servis && servis.value === 'masaj' ? 'Paketli / kayıtlı danışan seçin…' : 'Danışan seçin…'); };
   danBtn.addEventListener('click', function () { danisanSecici(function (d) { secili = d; dCiz(); paketYukle(); }, null, servis.value); });
   // Masajda tek seferlik gelen için sadece isim
-  var misafirMod = r.id ? (!r.danisan_id && !!r.misafir) : (r.servis === 'masaj' && !r.danisan_id);
+  var misafirMod = r.id ? (!r.danisan_id && !!r.misafir) : ((r.servis === 'masaj' || r.tur === 'Görüşme') && !r.danisan_id);
   var misafirGirdi = girdi('misafir', r.misafir || '', 'text', { placeholder: 'Müşterinin adı (örn. Ayşe Yılmaz)' });
   var modDugme = h('a', { href: '#', class: 'kucuk', style: 'display:inline-block;margin-top:6px' });
   var kisiKap = h('div');
+  // Reformer görüşme randevusu: kayıtlı danışan gerekmez, sadece isim
+  var gorusmeMi = function () { return servis.value === 'reformer' && tur.value === 'Görüşme'; };
   var kisiCiz = function () {
-    var masaj = servis.value === 'masaj';
+    var masaj = servis.value === 'masaj' || gorusmeMi();
     if (!masaj) misafirMod = false;
     bosalt(kisiKap);
     kisiKap.appendChild(misafirMod ? misafirGirdi : danBtn);
@@ -1079,7 +1094,7 @@ function randevuFormu(r, sonra) {
   // Ücret: menü fiyatı otomatik; farklı ücret alındıysa kutu işaretlenip yazılır
   var menuFiyat = function () {
     if (servis.value === 'fizik') return Number(ayar('fizik_seans_ucreti', 2800));
-    if (servis.value === 'reformer') return Number(ayar('bireysel_seans_ucreti', 2000));
+    if (servis.value === 'reformer') return gorusmeMi() ? 0 : Number(ayar('bireysel_seans_ucreti', 2000));
     var m = S.veri.masajMenu.filter(function (x) { return x.tur + ' ' + x.sure_dk + ' dk' === hizmet.value; })[0];
     return m && m.fiyat !== '' ? Number(m.fiyat) : '';
   };
@@ -1094,7 +1109,7 @@ function randevuFormu(r, sonra) {
   var ucretAlan = alanDiv('Ücret', ucretKap, 'tam');
   var ucretGuncelle = function () {
     var mf = menuFiyat();
-    menuYazi.textContent = mf === '' ? '— (masaj türü seçin)' : mf.toLocaleString('tr-TR') + ' TL';
+    menuYazi.textContent = mf === '' ? '— (masaj türü seçin)' : mf === 0 ? 'Ücretsiz görüşme' : mf.toLocaleString('tr-TR') + ' TL';
     ozelGirdi.classList.toggle('gizli', !ozelKutu.checked);
     var paketli = !misafirMod && paket.value;
     var aralikta = typeof aralikMi === 'function' && aralikMi();
@@ -1114,7 +1129,7 @@ function randevuFormu(r, sonra) {
     var pl = personel(s, false);
     var varsayilan = r.personel || (pl[0] && pl[0].ad) || '';
     doldur(per, [{ v: '', t: '—' }].concat(pl.map(function (p) { return { v: p.ad, t: p.ad }; })), ilk ? varsayilan : (pl[0] && pl[0].ad));
-    var turler = s === 'fizik' ? ['Seans', 'Değerlendirme', 'Kontrol'] : s === 'reformer' ? ['Bireysel', 'Düet'] : [''];
+    var turler = s === 'fizik' ? ['Seans', 'Değerlendirme', 'Kontrol'] : s === 'reformer' ? ['Bireysel', 'Düet', 'Görüşme'] : [''];
     doldur(tur, turler.map(function (t) { return { v: t, t: t || '—' }; }), r.tur);
     turAlan.classList.toggle('gizli', s === 'masaj' || !s);
     hizAlan.classList.toggle('gizli', s !== 'masaj');
@@ -1123,10 +1138,16 @@ function randevuFormu(r, sonra) {
         return { v: m.tur + ' ' + m.sure_dk + ' dk', t: m.tur + ' · ' + m.sure_dk + ' dk · ' + Number(m.fiyat).toLocaleString('tr-TR') + ' TL' };
       })), r.hizmet);
     }
-    if (!ilk || !sure.value) sure.value = s === 'fizik' ? ayar('sure_fizik', 60) : s === 'reformer' ? ayar('sure_reformer', 60) : (sure.value || 60);
+    if (!ilk || !sure.value) sure.value = s === 'fizik' ? ayar('sure_fizik', 60) : s === 'reformer' ? (tur.value === 'Görüşme' ? 30 : ayar('sure_reformer', 60)) : (sure.value || 60);
     paketYukle(ilk);
   };
   hizmet.addEventListener('change', function () { var m = hizmet.value.match(/(\d+) dk$/); if (m) sure.value = m[1]; ucretGuncelle(); });
+  tur.addEventListener('change', function () {
+    if (servis.value !== 'reformer') return;
+    if (gorusmeMi() && !secili) misafirMod = true;
+    if (yeniMi) sure.value = gorusmeMi() ? 30 : ayar('sure_reformer', 60);
+    kisiCiz(); planGoster();
+  });
   paket.addEventListener('change', function () { ucretGuncelle(); });
   servis.addEventListener('change', function () { if (servis.value === 'masaj' && !secili) misafirMod = true; servisDegisti(false); kisiCiz(); ucretGuncelle(); ciftAlan.classList.toggle('gizli', servis.value !== 'masaj' || !yeniMi); });
 
@@ -1169,7 +1190,7 @@ function randevuFormu(r, sonra) {
       modSec.appendChild(h('button', { type: 'button', class: 'btn kucuk' + (mod === m[0] ? ' ana' : ''), onclick: function () { mod = m[0]; modCiz(); planCiz(); ucretGuncelle(); } }, m[1]));
     });
   };
-  var aralikMi = function () { return yeniMi && mod === 'aralik' && (servis.value === 'fizik' || servis.value === 'reformer'); };
+  var aralikMi = function () { return yeniMi && mod === 'aralik' && (servis.value === 'fizik' || servis.value === 'reformer') && !gorusmeMi(); };
   var planGunler = cipler('_plan_gunler', IS_GUN, IS_GUN.indexOf(ilkGun) >= 0 ? [ilkGun] : []);
   planGunler.removeAttribute('data-ad');
   var ayniSaat = h('input', { type: 'checkbox', checked: true });
@@ -1234,9 +1255,9 @@ function randevuFormu(r, sonra) {
   var planAlan = alanDiv('Seans planı', h('div', null, modSec, aralikDetay), 'tam');
   var tekrarAlan = alan('Her hafta aynı gün/saatte tekrarla (hafta sayısı)', tekrar);
   var planGoster = function () {
-    var cok = yeniMi && (servis.value === 'fizik' || servis.value === 'reformer');
+    var cok = yeniMi && (servis.value === 'fizik' || servis.value === 'reformer') && !gorusmeMi();
     planAlan.classList.toggle('gizli', !cok);
-    tekrarAlan.classList.toggle('gizli', !yeniMi || cok);
+    tekrarAlan.classList.toggle('gizli', !yeniMi || cok || gorusmeMi());
     modCiz(); planCiz(); ucretGuncelle();
   };
   var sureCip = h('div', { class: 'satir', style: 'gap:4px;margin-top:4px' }, [30, 45, 60, 90, 120].map(function (n) {
@@ -2586,7 +2607,7 @@ function rvBlok(o, stil) {
     modal(r.danisan, rvKart(r, { servisGizle: true, tarihGoster: true }), [{ ad: 'Kapat' }]);
   } },
     h('div', { class: 's' }, r.saat + '–' + saatStr(o.son)),
-    h('div', { class: 'a' }, r.danisan),
+    h('div', { class: 'a' }, (r.tur === 'Görüşme' ? '🗣 ' : '') + r.danisan),
     h('div', { class: 's' }, [r.hizmet || r.tur, r.paket_sira ? '📦' + r.paket_sira + '/' + r.paket_toplam : '', r.durum === 'Onay bekliyor' ? '⏳' : r.durum === 'Geldi' ? '✓' : r.durum === 'Gelmedi' ? '✗' : ''].filter(String).join(' · ')));
 }
 
@@ -2610,6 +2631,7 @@ function bosAlan(servis, t, saat, s) {
   if (servis === 'fizik') return randevuFormu({ servis: 'fizik', tarih: t, saat: saat, personel: s.ad });
   var m = modal(trTarih(t, true) + ' · ' + saat, h('div', { class: 'grid' },
     h('button', { class: 'btn ana', type: 'button', onclick: function () { m.kapat(); randevuFormu({ servis: 'reformer', tur: 'Bireysel', personel: 'Hatice', tarih: t, saat: saat }); } }, '+ Bireysel ders'),
+    h('button', { class: 'btn', type: 'button', onclick: function () { m.kapat(); randevuFormu({ servis: 'reformer', tur: 'Görüşme', personel: 'Hatice', tarih: t, saat: saat, sure_dk: 30 }); } }, '🗣 + Görüşme randevusu (sadece isim)'),
     h('button', { class: 'btn', type: 'button', onclick: function () {
       m.kapat();
       var gn = GUN_KISA[gunNo(t)];
@@ -2670,7 +2692,9 @@ GORUNUMLER.fizik = function () {
 GORUNUMLER.reformer = function () {
   var kap = sayfa();
   kap.appendChild(h('div', { class: 'satir ara' }, h('h1', null, 'Reformer Pilates'),
-    h('button', { class: 'btn ana', type: 'button', onclick: function () { randevuFormu({ servis: 'reformer', tur: 'Bireysel', personel: 'Hatice', tarih: bugun() }); } }, '+ Bireysel ders')));
+    h('div', { class: 'satir' },
+      h('button', { class: 'btn', type: 'button', onclick: function () { randevuFormu({ servis: 'reformer', tur: 'Görüşme', personel: 'Hatice', tarih: bugun(), sure_dk: 30 }); } }, '🗣 + Görüşme'),
+      h('button', { class: 'btn ana', type: 'button', onclick: function () { randevuFormu({ servis: 'reformer', tur: 'Bireysel', personel: 'Hatice', tarih: bugun() }); } }, '+ Bireysel ders'))));
   var a = altSekmeler('reformer', [['program', 'Haftalık program'], ['gruplar', 'Gruplar ve üyeler (aylık)'], ['telafi', 'Telafi'], ['paketler', 'Paketler']], 'program');
   kap.appendChild(a.el);
   var govde = h('div'); kap.appendChild(govde);
