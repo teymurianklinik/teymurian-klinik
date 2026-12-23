@@ -2529,7 +2529,6 @@ function vasGrafik(seanslar, deg) {
 .tk-masaj .ms{font-size:12px;font-weight:600;color:#555}
 .tk-masaj .ma{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-masaj .mt{font-size:13.5px;font-weight:700}
-.tk-masaj .mdk{background:#222;color:#fff;border-radius:4px;padding:0 4px;margin-right:2px;white-space:nowrap}
 .tk-hayalet{position:absolute;left:2px;right:2px;height:2px;background:var(--ana);pointer-events:none;z-index:3}
 .tk-olay{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .tk-suruklenen{opacity:.35;outline:2px dashed var(--ana)}
@@ -2584,7 +2583,7 @@ function cikisYap() {
 }
 
 /* =================================================================== HAFTALIK TAKVİM */
-var TK_PX = { fizik: 1.25, masaj: 1.9, reformer: 1.7, fr: 1.6 };
+var TK_PX = { fizik: 1.25, masaj: 2.4, reformer: 1.7, fr: 1.6 };
 
 function haftaTakvim(kap, servis) {
   var bas = haftaBasi(S.tarih['h_' + servis] || bugun());
@@ -2856,7 +2855,8 @@ function masajBlok(o, stil) {
   } },
     h('div', { class: 'ms' }, r.saat + '–' + saatStr(o.son) + isaret),
     h('div', { class: 'ma' }, r.danisan),
-    h('div', { class: 'mt' }, h('span', { class: 'mdk' }, sure + ' dk'), tur ? ' ' + tur : ''),
+    h('div', { class: 'mt' }, sure + ' dk'),
+    tur ? h('div', { class: 'mt' }, tur) : null,
     r.bagli_id ? h('div', { class: 'ms' }, '+ fizik tedavi') : null);
 }
 
