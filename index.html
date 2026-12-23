@@ -598,6 +598,28 @@ function arkaPlanYaz(islem, veri) {
     return r;
   }, function (e) { S._yazma--; if (!S._yazma) yenile(); throw e; });
 }
+/* Otomatik tazeleme: başka bir cihazda kayıt yapılınca açık ekran ~20 sn içinde kendiliğinden güncellenir */
+S._degisim = null;
+function degisimKontrol() {
+  if (!S.token || !S.veri || document.hidden || S._yazma > 0 || S._kontrolde) return;
+  S._kontrolde = true;
+  tasima('degisim', { _t: S.token, _profil: S.profil ? S.profil.ad : '' }).then(function (v) {
+    S._kontrolde = false;
+    if (S._degisim === null || v === S._degisim) { S._degisim = v; return; }
+    // Pencere açıkken, sürükleme ya da yazı yazılırken bekle (bir sonraki kontrolde tazelenir)
+    var odak = document.activeElement;
+    if (document.querySelector('.perde') || document.querySelector('.tk-suruklenen') || S._yazma > 0 ||
+      (odak && /INPUT|TEXTAREA|SELECT/.test(odak.tagName))) return;
+    S._degisim = v;
+    var y = window.scrollY;
+    yenile();
+    setTimeout(function () { window.scrollTo(0, y); }, 80);
+  }, function () { S._kontrolde = false; });
+}
+setInterval(degisimKontrol, 20000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) degisimKontrol(); });
+window.addEventListener('focus', function () { degisimKontrol(); });
+
 /** Bir randevuyu önbellekteki tüm ekranlarda anında günceller (iyimser güncelleme) */
 function onbRandevu(id, yama) {
   Object.keys(ONB).forEach(function (k) {
@@ -2756,11 +2778,13 @@ function takvimCiz(kap, servis, v, sec) {
   // Bugünü ve şu anki saati görünür yap
   setTimeout(function () {
     var i = v.tarihler.indexOf(bugun());
-    if (i > 0 && telefon) kapTk.scrollLeft = Math.max(0, i * gunGen - 10);
+    var yatay = S._tkKaydir && S._tkKaydir[anahtar + '_x'];
+    if (yatay != null) kapTk.scrollLeft = yatay;
+    else if (i > 0 && telefon) kapTk.scrollLeft = Math.max(0, i * gunGen - 10);
     var now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
     if (S._tkKaydir && S._tkKaydir[anahtar] != null) kapTk.scrollTop = S._tkKaydir[anahtar];
     else if (i >= 0 && nm > acilis + 60) kapTk.scrollTop = Math.max(0, (Math.min(nm, kapanis) - acilis - 60) * PX);
-    kapTk.addEventListener('scroll', function () { S._tkKaydir = S._tkKaydir || {}; S._tkKaydir[anahtar] = kapTk.scrollTop; });
+    kapTk.addEventListener('scroll', function () { S._tkKaydir = S._tkKaydir || {}; S._tkKaydir[anahtar] = kapTk.scrollTop; S._tkKaydir[anahtar + '_x'] = kapTk.scrollLeft; });
   }, 30);
 }
 
