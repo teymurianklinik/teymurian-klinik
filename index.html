@@ -2487,13 +2487,13 @@ function vasGrafik(seanslar, deg) {
   <style>
 .tk-kap{overflow:auto;background:#fff;border-radius:12px;box-shadow:var(--golge);margin-top:10px;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);overscroll-behavior:contain}
 .tk{display:grid}
-.tk-bas{position:sticky;top:0;z-index:6;background:#fff;border-bottom:1px solid var(--cizgi);border-left:1px solid var(--cizgi);padding:6px 4px;text-align:center;font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 2px 4px rgba(0,0,0,.05)}
+.tk-bas{position:sticky;top:0;z-index:6;background:#fff;border-bottom:1px solid var(--cizgi);border-left:3px solid #9c9282;padding:6px 4px;text-align:center;font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 2px 4px rgba(0,0,0,.05)}
 .tk-bas.kose{left:0;z-index:8;cursor:default;border-left:0}
 .tk-bas.bugun{color:var(--ana-koyu);background:var(--ana-acik)}
 .tk-bas.tatil{background:#fde9dc;color:#9a4a1c}
 .tk-bas .tatil-not{display:block;font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-eksen{position:sticky;left:0;z-index:5;background:#fff;border-right:1px solid var(--cizgi)}
-.tk-tatil{position:absolute;inset:0;background:repeating-linear-gradient(45deg,#fdeee4,#fdeee4 8px,#fff8f3 8px,#fff8f3 16px);color:#9a4a1c;font-size:12px;font-weight:600;padding:8px 6px;z-index:1;pointer-events:none;text-align:center}
+.tk-tatil{position:absolute;inset:0;background:#fbe9dc;color:#9a4a1c;font-size:14px;font-weight:600;padding:8px 6px;z-index:1;pointer-events:none;text-align:center}
 .tk-sarmal.tam{position:fixed;inset:0;z-index:45;background:var(--bg);padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
 .tk-tam-kapat{display:none}
 .tk-sarmal.tam .tk-tam-kapat{display:flex;align-items:center;justify-content:center;position:fixed;right:16px;bottom:max(18px,calc(env(safe-area-inset-bottom) + 10px));z-index:52;width:56px;height:56px;border-radius:50%;border:0;background:var(--ana-koyu);color:#fff;font-size:24px;box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer}
@@ -2505,9 +2505,9 @@ function vasGrafik(seanslar, deg) {
 .tk-bas .seritler span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tk-eksen{position:relative}
 .tk-eksen b{position:absolute;right:5px;font-size:11px;font-weight:500;color:var(--soluk);transform:translateY(-50%)}
-.tk-gun{display:flex;border-left:1px solid var(--cizgi)}
+.tk-gun{display:flex;border-left:3px solid #9c9282}
 .tk-serit{position:relative;flex:1;min-width:0;cursor:copy}
-.tk-serit + .tk-serit{border-left:1px dashed #e6dfd3}
+.tk-serit + .tk-serit{border-left:1px dashed #cfc6b8}
 .tk-olay{position:absolute;border-radius:6px;padding:2px 5px;font-size:11.5px;line-height:1.25;overflow:hidden;cursor:pointer;border-left:3px solid var(--onay);background:var(--onay-bg);box-shadow:0 1px 2px rgba(0,0,0,.08);z-index:2}
 .tk-olay:hover{z-index:4;box-shadow:0 3px 10px rgba(0,0,0,.18)}
 .tk-olay .s{font-size:10.5px;opacity:.8}
@@ -2524,7 +2524,12 @@ function vasGrafik(seanslar, deg) {
 .tk-olay .m-sondk{color:#b0652a;font-weight:700}
 .tk-olay.d-haber{background:#f3ecf7;border-left-color:#7a4b91;opacity:.85}
 .tk-olay.d-sondk{background:#fbeee2;border-left-color:#b0652a;opacity:.85}
-.tk-kapali{position:absolute;left:0;right:0;background:repeating-linear-gradient(45deg,#f4efe7,#f4efe7 6px,#fbf9f5 6px,#fbf9f5 12px);font-size:11px;color:var(--soluk);padding:2px 4px;z-index:1;pointer-events:none}
+.tk-kapali{position:absolute;left:0;right:0;background:#ebe8e3;font-size:12px;font-weight:600;color:#8a8378;text-align:center;padding:3px 4px;z-index:1;pointer-events:none}
+.tk-olay.tk-masaj{padding:3px 6px;line-height:1.2;color:#222}
+.tk-masaj .ms{font-size:12px;font-weight:600;color:#555}
+.tk-masaj .ma{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-masaj .mt{font-size:13.5px;font-weight:700}
+.tk-masaj .mdk{background:#222;color:#fff;border-radius:4px;padding:0 4px;margin-right:2px;white-space:nowrap}
 .tk-hayalet{position:absolute;left:2px;right:2px;height:2px;background:var(--ana);pointer-events:none;z-index:3}
 .tk-olay{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .tk-suruklenen{opacity:.35;outline:2px dashed var(--ana)}
@@ -2579,7 +2584,7 @@ function cikisYap() {
 }
 
 /* =================================================================== HAFTALIK TAKVİM */
-var TK_PX = { fizik: 1.25, masaj: 1.25, reformer: 1.7, fr: 1.6 };
+var TK_PX = { fizik: 1.25, masaj: 1.9, reformer: 1.7, fr: 1.6 };
 
 function haftaTakvim(kap, servis) {
   var bas = haftaBasi(S.tarih['h_' + servis] || bugun());
@@ -2678,7 +2683,8 @@ function takvimCiz(kap, servis, v, sec) {
     h('span', { class: 'kucuk soluk' }, 'Boş alana dokunun: randevu. Gün başlığına dokunun: tatil. Seansı basılı tutup sürükleyin: taşı.')));
 
   var tkCtx = { acilis: acilis, kapanis: kapanis, PX: PX, servis: servis, kap: null };
-  var gunGen = sl.length > 1 ? Math.max(telefon ? 150 : 120, sl.length * (telefon ? 92 : 96)) : (telefon ? 140 : 150);
+  var serGen = servis === 'masaj' ? (telefon ? 110 : 125) : (telefon ? 92 : 96); // masajda yazı büyük, sütun geniş
+  var gunGen = sl.length > 1 ? Math.max(telefon ? 150 : 120, sl.length * serGen) : (telefon ? 140 : 150);
   var grid = h('div', { class: 'tk', style: 'grid-template-columns:44px repeat(' + v.tarihler.length + ',minmax(' + gunGen + 'px,1fr));min-width:' + (44 + v.tarihler.length * gunGen) + 'px' });
   grid.appendChild(h('div', { class: 'tk-bas kose' }));
   v.tarihler.forEach(function (t) {
@@ -2825,6 +2831,7 @@ function tatilListesi(servis) {
 
 function rvBlok(o, stil) {
   var r = o.r;
+  if (r.servis === 'masaj') return masajBlok(o, stil);
   return h('div', { class: 'tk-olay ' + (DURUM_SINIF[r.durum] || ''), style: stil, title: r.saat + ' ' + r.danisan + ' · ' + r.durum + ' (taşımak için basılı tutup sürükleyin)', onclick: function (e) {
     e.stopPropagation();
     if (this._surukleBitti && Date.now() - this._surukleBitti < 500) return;
@@ -2833,6 +2840,24 @@ function rvBlok(o, stil) {
     h('div', { class: 's' }, r.saat + '–' + saatStr(o.son)),
     h('div', { class: 'a' }, (r.tur === 'Görüşme' ? '🗣 ' : '') + r.danisan),
     h('div', { class: 's' }, [r.hizmet || r.tur, r.paket_sira ? '📦' + r.paket_sira + '/' + r.paket_toplam : '', r.durum === 'Onay bekliyor' ? '⏳' : r.durum === 'Geldi' ? '✓' : r.durum === 'Gelmedi' ? '✗' : r.durum === 'Haber verdi' ? (r.telafisi ? 'erken haber · telafi ' + trTarih(r.telafisi.tarih).split(' ').slice(0, 2).join(' ') : 'erken haber · telafi bekliyor') : r.durum === 'Son dakika' ? 'son dakika' : '', r.telafi_asil ? '🔁 telafi' : ''].filter(String).join(' · ')));
+}
+
+/** Masaj randevusu: masözler bilgisayardan uzaktan okuyabilsin diye büyük yazı — isim, süre ve masaj türü */
+function masajBlok(o, stil) {
+  var r = o.r;
+  var m = String(r.hizmet || '').match(/^(.*?)\s*(\d+)\s*dk$/);
+  var tur = m ? m[1] : (r.hizmet || '');
+  var sure = m ? m[2] : (r.sure_dk || Math.round(o.son - o.bas));
+  var isaret = r.durum === 'Geldi' ? ' ✓' : r.durum === 'Gelmedi' ? ' ✗' : r.durum === 'Onay bekliyor' ? ' ⏳' : '';
+  return h('div', { class: 'tk-olay tk-masaj ' + (DURUM_SINIF[r.durum] || ''), style: stil, title: r.saat + ' ' + r.danisan + ' · ' + sure + ' dk ' + tur + ' · ' + r.durum, onclick: function (e) {
+    e.stopPropagation();
+    if (this._surukleBitti && Date.now() - this._surukleBitti < 500) return;
+    modal(r.danisan, rvKart(r, { servisGizle: true, tarihGoster: true }), [{ ad: 'Kapat' }]);
+  } },
+    h('div', { class: 'ms' }, r.saat + '–' + saatStr(o.son) + isaret),
+    h('div', { class: 'ma' }, r.danisan),
+    h('div', { class: 'mt' }, h('span', { class: 'mdk' }, sure + ' dk'), tur ? ' ' + tur : ''),
+    r.bagli_id ? h('div', { class: 'ms' }, '+ fizik tedavi') : null);
 }
 
 function grupBlok(o, stil, t) {
